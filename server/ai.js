@@ -121,24 +121,32 @@ function boundedNotes(notes, totalLimit = MAX_NOTE_TOTAL_CHARS, noteLimit = MAX_
   }).filter(Boolean);
 }
 
-function promptFor(patient) {
+function sampled(items, limit) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length <= limit) return list;
+  return Array.from({ length: limit }, (_, index) => list[Math.round(index * (list.length - 1) / (limit - 1))]);
+}
+
+function compactSource(patient, noteBudget = 12000) {
   const source = {
     episode: patient.episode,
-    demographics: {
-      age: patient.demographics?.age,
-      sex: patient.demographics?.sex,
-    },
-    diagnoses: patient.diagnoses,
-    problems: patient.problems,
-    complaints: patient.complaints,
+    demographics: { age: patient.demographics?.age, sex: patient.demographics?.sex },
+    diagnoses: sampled(patient.diagnoses, 16), problems: sampled(patient.problems, 24),
+    complaints: sampled(patient.complaints, 16), medications: sampled(patient.medications, 32),
+    labOrders: sampled((patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order) && order.results?.length), 24).concat(sampled((patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order) && !order.results?.length), 12)),
+    radOrders: sampled(patient.radOrders, 12),
+    vitals: sampled(recordedVitals(patient), 24),
+    notes: boundedNotes(patient.notes, noteBudget, 2500),
+    backgroundHistory: sampled(patient.backgroundHistory, 20),
     allergies: patient.allergies,
-    medications: patient.medications,
-    labOrders: (patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order)),
-    radOrders: patient.radOrders,
-    vitals: recordedVitals(patient),
-    notes: boundedNotes(patient.notes),
-    backgroundHistory: patient.backgroundHistory || [],
+    inputCoverage: {},
   };
+  for (const key of ['diagnoses', 'problems', 'complaints', 'medications', 'labOrders', 'radOrders', 'vitals', 'notes']) source.inputCoverage[key] = { available: patient[key]?.length || 0, included: source[key].length };
+  return JSON.parse(JSON.stringify(source, (key, value) => ['provenance', 'patientObjects'].includes(key) ? undefined : typeof value === 'string' && value.length > 3000 ? `${value.slice(0, 3000)} [excerpt]` : value));
+}
+
+function promptFor(patient) {
+  const source = compactSource(patient);
 
   return [
     'Generate a concise factual clinical overview of this recorded episode for a clinician, no more than 500 words.',
@@ -415,14 +423,14 @@ function boundedList(items, limit, map = (item) => item) {
 function longitudinalPrompt(episodes) {
   let notesRemaining = 24000;
   const source = boundedList(episodes, 30, (patient) => {
-    const notes = boundedNotes(patient.notes, notesRemaining, 3500);
-    notesRemaining -= notes.reduce((total, note) => total + note.content.length, 0);
+    const compact = compactSource(patient, Math.min(notesRemaining, 4000));
+    notesRemaining -= compact.notes.reduce((total, note) => total + note.content.length, 0);
     const record = {
       episode: patient.episode,
-      diagnoses: boundedList(patient.diagnoses, 12),
-      problems: boundedList(patient.problems, 20),
-      complaints: boundedList(patient.complaints, 12),
-      medications: boundedList(patient.medications, 32, (item) => ({
+      diagnoses: compact.diagnoses,
+      problems: compact.problems,
+      complaints: compact.complaints,
+      medications: boundedList(compact.medications, 32, (item) => ({
         medication: item.medication,
         route: item.route,
         status: item.status,
@@ -430,7 +438,7 @@ function longitudinalPrompt(episodes) {
         startDate: item.startDate,
         stopDate: item.stopDate,
       })),
-      labOrders: boundedList((patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order)).sort((left, right) => Number(Boolean(right.results?.length)) - Number(Boolean(left.results?.length))), 50, (order) => ({
+      labOrders: boundedList(compact.labOrders, 36, (order) => ({
         name: order.name,
         orderDateTime: order.orderDateTime,
         resultDateTime: order.resultDateTime,
@@ -438,10 +446,10 @@ function longitudinalPrompt(episodes) {
         resultAvailable: order.isResultAvailable,
         results: boundedList(order.results, 12),
       })),
-      radiologyOrders: boundedList(patient.radOrders, 20),
-      vitals: boundedList(recordedVitals(patient), 50, (vital) => ({ dateTime: vital.dateTime, measurements: vital.measurements })),
-      backgroundHistory: boundedList(patient.backgroundHistory, 30),
-      notes,
+      radiologyOrders: compact.radOrders,
+      vitals: compact.vitals,
+      backgroundHistory: compact.backgroundHistory,
+      notes: compact.notes,
     };
     // Keep total provider input bounded even when many episodes contain verbose fields.
     const episodeBudget = Math.floor(100000 / Math.max(1, Math.min(episodes.length, 30)));

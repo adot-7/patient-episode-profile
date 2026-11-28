@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../server/app.js';
+import { clearSansysCaches } from '../server/sansys.js';
 
 const originalFetch = globalThis.fetch;
 let fetchCalls;
@@ -110,6 +111,7 @@ function sansysFixtureFetch(input, options = {}) {
 }
 
 beforeEach(() => {
+  clearSansysCaches();
   fetchCalls = [];
   globalThis.fetch = sansysFixtureFetch;
 });
@@ -194,6 +196,56 @@ test('three same-type visits end at the nearest next visit, not the newest visit
   assert.equal(response.status, 200);
   assert.equal(response.body.episodes.find((episode) => episode.id === '2-old').dateTo, '2026-06-09');
   assert.equal(response.body.episodes.find((episode) => episode.id === '2-mid').dateTo, '2026-11-01');
+});
+
+test('same-day sibling visits share a bounded date fallback instead of reopening older episodes', async () => {
+  globalThis.fetch = async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/diagnosis/dash/list') return jsonResponse({ data: { visits: { ipVisits: [
+      { id: '1-june22', name: '22 JUN 2026 10:00 - IP' },
+      { id: '1-june3a', name: '03 JUN 2026 20:56 - IP' },
+      { id: '1-june3b', name: '03 JUN 2026 20:57 - IP' },
+    ] } } });
+    return jsonResponse({ data: {} });
+  };
+  const response = await request(createApp()).get('/api/patients/SIBLING-DATES/shell');
+  assert.equal(response.status, 200);
+  assert.ok(response.body.episodes.filter((episode) => episode.startDate === '2026-06-03').every((episode) => episode.dateTo === '2026-06-21'));
+});
+
+test('lightweight episode requests fetch no note details and concurrent identical requests share upstream work', async () => {
+  const [first, second] = await Promise.all([request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false'), request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false')]);
+  assert.equal(first.status, 200); assert.equal(second.status, 200);
+  assert.equal(fetchCalls.filter((call) => call === 'POST /lab/list').length, 1);
+  assert.equal(fetchCalls.filter((call) => call.startsWith('GET /clinical-notes/view/')).length, 0);
+  assert.equal(first.body.noteCoverage.loadedDetails, 0);
+});
+
+test('repeated upstream note pages terminate rather than looping forever', async () => {
+  let pages = 0;
+  globalThis.fetch = async (input, options) => {
+    if (new URL(String(input)).pathname === '/clinical-notes/list') {
+      pages += 1;
+      return jsonResponse({ total_records: 1000, data: Array.from({ length: 25 }, (_, index) => ({ note_ien: String(index), note_title: 'Repeated source page', date_of_entry: '2025-01-12' })) });
+    }
+    return sansysFixtureFetch(input, options);
+  };
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false');
+  assert.equal(response.status, 200);
+  assert.equal(pages, 2);
+  assert.equal(response.body.notes.length, 25);
+});
+
+test('note enrichment reuses initial endpoint records and returns disclosed bounded detail coverage', async () => {
+  await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false');
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=true&noteDetailLimit=1');
+  assert.equal(response.status, 200);
+  assert.equal(fetchCalls.filter((call) => call === 'POST /lab/list').length, 1);
+  assert.equal(fetchCalls.filter((call) => call === 'POST /clinical-notes/list').length, 1);
+  assert.equal(fetchCalls.filter((call) => call === 'GET /clinical-notes/view/NOTE-1').length, 1);
+  assert.equal(response.body.noteCoverage.detailLimit, 1);
+  assert.equal(response.body.noteCoverage.headerLimit, 200);
+  assert.ok(response.body.medications.some((item) => item.medication === 'Note-only medication'));
 });
 
 test('ISO timestamps do not bypass closed-episode date filtering', async () => {

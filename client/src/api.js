@@ -18,8 +18,8 @@ export function fetchPatientShell(dfn, signal, episodeId) {
   return get(`/patients/${encodeURIComponent(dfn)}/shell${query}`, signal);
 }
 
-export function fetchEpisode(dfn, episodeId, signal) {
-  const query = new URLSearchParams({ episodeId, includeNoteDetails: 'true' });
+export function fetchEpisode(dfn, episodeId, signal, details = false) {
+  const query = new URLSearchParams({ episodeId, includeNoteDetails: String(details), ...(details ? { noteDetailLimit: '8' } : {}) });
   return get(`/patients/${encodeURIComponent(dfn)}?${query}`, signal);
 }
 

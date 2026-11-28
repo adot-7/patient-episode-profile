@@ -162,3 +162,17 @@ test('Anthropic billing failure is distinguishable from an invalid API key', asy
   globalThis.fetch = async (url) => ({ ok: false, status: String(url).includes('anthropic') ? 400 : 503, text: async () => String(url).includes('anthropic') ? 'Your credit balance is too low to access the Anthropic API.' : 'Model unavailable' });
   await assert.rejects(generateEpisodeSummary({ episode: { id: '1-1' } }), (error) => /Anthropic has insufficient API credits/.test(error.message) && !/authentication failed/.test(error.message));
 });
+
+test('large episode prompts sample source measurements and orders instead of sending thousands of duplicate records', async () => {
+  globalThis.fetch = async (_url, options) => {
+    const prompt = JSON.parse(options.body).messages[1].content;
+    const payload = JSON.parse(prompt.split('\n\n').at(-1));
+    assert.equal(payload.vitals.length, 24);
+    assert.equal(payload.inputCoverage.vitals.available, 6000);
+    assert.ok(prompt.length < 70000);
+    assert.doesNotMatch(prompt, /"provenance"/);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: structuredResponse(episodeHeadings, 'Not recorded in supplied records.') } }] }) };
+  };
+  const result = await generateEpisodeSummary({ episode: { id: 'large' }, vitals: Array.from({ length: 6000 }, (_, index) => ({ dateTime: new Date(Date.UTC(2026, 0, 1) + index * 60000).toISOString(), measurements: [{ name: 'PULSE', value: '80' }], provenance: [{ endpoint: 'repetitive metadata' }] })), medications: Array.from({ length: 5000 }, () => ({ medication: 'Source medication', status: 'PENDING' })) });
+  assert.equal(result.sections.length, 6);
+});

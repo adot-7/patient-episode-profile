@@ -1,90 +1,57 @@
-import React, { useState } from 'react';
-import { metricSeries, shortTimestamp, chartPositions, chartLabelIndices } from './profileData.js';
-
-function compactDate(value) {
-  if (!value) return '—';
-  const date = new Date(String(value).replace(/\s*@\s*/, ' '));
-  return Number.isNaN(date.getTime())
-    ? String(value)
-    : new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date);
-}
+import React, { useMemo, useState } from 'react';
+import { shortTimestamp, shortDate } from './profileData.js';
+import { prepareVitalSeries, envelopeSample, nearestPointIndex } from './chartData.js';
 
 export default function VitalsChart({ readings, metric }) {
-  const points = metricSeries(readings, metric);
+  const all = useMemo(() => prepareVitalSeries(readings, metric), [readings, metric]);
+  const units = useMemo(() => [...new Set(all.map((point) => point.unit || ''))], [all]);
+  const [selectedUnit, setUnit] = useState(null);
+  const unit = units.includes(selectedUnit) ? selectedUnit : all.at(-1)?.unit || '';
+  const [range, setRange] = useState('all');
+  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [hoveredIndex, setHoveredIndex] = useState(null);
-  if (!points.length) return null;
-  const width = 520;
-  const height = 206;
-  const left = 45;
-  const right = 18;
-  const top = 20;
-  const bottom = 42;
-  const values = points.map((point) => point.value);
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  const spread = high - low || Math.max(Math.abs(high) * 0.12, 1);
-  const min = low - spread * 0.15;
-  const max = high + spread * 0.15;
-  const positions = chartPositions(points);
-  const labelled = new Set(chartLabelIndices(positions, width - left - right));
-  const x = (index) => left + positions[index] * (width - left - right);
-  const y = (value) => top + ((max - value) / (max - min)) * (height - top - bottom);
-  const polyline = points.map((point, index) => `${x(index)},${y(point.value)}`).join(' ');
-  const unit = points.find((point) => point.unit)?.unit || '';
-  const hoveredPoint = hoveredIndex === null ? null : points[hoveredIndex] || null;
-  const tooltipWidth = 230;
-  const tooltipHeight = 42;
-  const tooltipX = !hoveredPoint
-    ? 0
-    : Math.min(Math.max(x(hoveredIndex) - tooltipWidth / 2, left), width - right - tooltipWidth);
-  const tooltipY = !hoveredPoint
-    ? 0
-    : Math.max(y(hoveredPoint.value) - tooltipHeight - 10, 2);
-  const pointLabel = (point) => `${point.value}${point.unit ? ` ${point.unit}` : ''} on ${shortTimestamp(point.dateTime)}${point.episodeId ? `, episode ${point.episodeId}` : ''}`;
-
+  const [showTable, setShowTable] = useState(false); const [page, setPage] = useState(0);
+  const series = useMemo(() => all.filter((point) => (point.unit || '') === unit), [all, unit]);
+  const points = useMemo(() => {
+    const latest = series.at(-1)?.time || 0;
+    const lower = range === 'custom' ? from ? new Date(`${from}T00:00:00`).getTime() : -Infinity : range === 'all' ? -Infinity : latest - Number(range) * 86400000;
+    const upper = range === 'custom' && to ? new Date(`${to}T23:59:59.999`).getTime() : Infinity;
+    return series.filter((point) => point.time >= lower && point.time <= upper);
+  }, [series, range, from, to]);
+  const sampled = useMemo(() => envelopeSample(points, 200), [points]);
+  const bounds = useMemo(() => {
+    let low = Infinity; let high = -Infinity;
+    for (const point of points) { low = Math.min(low, point.value); high = Math.max(high, point.value); }
+    const spread = high - low || Math.max(Math.abs(high) * 0.1, 1);
+    return { low, high, min: low >= 0 ? Math.max(0, low - spread * .12) : low - spread * .12, max: high + spread * .12 };
+  }, [points]);
+  if (!all.length) return null;
+  const width = 600; const height = 230; const left = 50; const right = 20; const top = 20; const bottom = 45;
+  const start = points[0]?.time || 0; const end = points.at(-1)?.time || start;
+  const x = (time) => end === start ? (width + left - right) / 2 : left + (time - start) / (end - start) * (width - left - right);
+  const y = (value) => top + (bounds.max - value) / (bounds.max - bounds.min) * (height - top - bottom);
+  const activeIndex = hoveredIndex === null ? -1 : Math.min(hoveredIndex, points.length - 1);
+  const active = points[activeIndex];
+  const path = sampled.map((point, index) => `${index === 0 || point.time - sampled[index - 1].time > 7 * 86400000 ? 'M' : 'L'}${x(point.time)},${y(point.value)}`).join(' ');
+  const reset = () => { setHoveredIndex(null); setPage(0); };
+  const rows = showTable ? points.slice().reverse().slice(page * 50, (page + 1) * 50) : [];
   return <figure className="vital-chart">
-    <figcaption>
-      <strong>{metric}</strong>
-      <span>{points.length} recorded {points.length === 1 ? 'reading' : 'readings'}{unit ? ` · ${unit}` : ''}</span>
-    </figcaption>
-    <p className="chart-latest">Latest recorded: {points.at(-1).value} {unit || '(unit not supplied)'} · {shortTimestamp(points.at(-1).dateTime)}</p>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${metric} trend across ${points.length} recorded readings`} onMouseLeave={() => setHoveredIndex(null)}>
-      {[0, 1, 2].map((line) => {
-        const value = max - ((max - min) * line) / 2;
-        const lineY = y(value);
-        return <g key={line}>
-          <line x1={left} x2={width - right} y1={lineY} y2={lineY} className="chart-grid" />
-          <text x={left - 7} y={lineY + 4} textAnchor="end" className="chart-axis-label">{Number(value.toFixed(1))}</text>
-        </g>;
-      })}
-      <polyline points={polyline} className="chart-line" />
-      {points.map((point, index) => <g
-        key={`${point.dateTime}-${point.episodeId}-${index}`}
-        onMouseEnter={() => setHoveredIndex(index)}
-        onMouseLeave={() => setHoveredIndex(null)}
-      >
-        <circle
-          cx={x(index)}
-          cy={y(point.value)}
-          r="10"
-          className="chart-point-hit"
-          tabIndex="0"
-          aria-label={pointLabel(point)}
-          onFocus={() => setHoveredIndex(index)}
-          onBlur={() => setHoveredIndex(null)}
-        />
-        <circle cx={x(index)} cy={y(point.value)} r={hoveredIndex === index ? 5 : 4} className={`chart-point${hoveredIndex === index ? ' chart-point-active' : ''}`}>
-          <title>{pointLabel(point)}</title>
-        </circle>
-        {labelled.has(index) && (
-          <text x={x(index)} y={height - 18} textAnchor={points.length === 1 ? 'middle' : index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} className="chart-date-label">{compactDate(point.dateTime)}</text>
-        )}
-      </g>)}
-      {hoveredPoint && <g className="chart-tooltip" pointerEvents="none" transform={`translate(${tooltipX}, ${tooltipY})`}>
-        <rect width={tooltipWidth} height={tooltipHeight} rx="2" className="chart-tooltip-box" />
-        <text x="7" y="15" className="chart-tooltip-value">{`${hoveredPoint.value}${hoveredPoint.unit ? ` ${hoveredPoint.unit}` : ''}`}</text>
-        <text x="7" y="29" className="chart-tooltip-meta">{shortTimestamp(hoveredPoint.dateTime)}{hoveredPoint.episodeId ? ` · ${hoveredPoint.episodeId}` : ''}</text>
-      </g>}
-    </svg>
+    <figcaption><strong>{metric}</strong><span>{points.length.toLocaleString()} readings in view{unit ? ` · ${unit}` : ' · unit not supplied'}</span></figcaption>
+    <div className="chart-controls"><label>Range <select aria-label={`${metric} time range`} value={range} onChange={(event) => { setRange(event.target.value); reset(); }}><option value="all">All recorded dates</option><option value="1">Last 24 recorded hours</option><option value="7">Last 7 recorded days</option><option value="30">Last 30 recorded days</option><option value="custom">Custom dates</option></select></label>{units.length > 1 && <label>Unit <select aria-label={`${metric} unit`} value={unit} onChange={(event) => { setUnit(event.target.value); reset(); }}>{units.map((value) => <option key={value} value={value}>{value || 'Not supplied'}</option>)}</select></label>}</div>
+    {range === 'custom' && <div className="chart-controls"><label>From <input aria-label={`${metric} from date`} type="date" value={from} onChange={(event) => { setFrom(event.target.value); reset(); }} /></label><label>To <input aria-label={`${metric} to date`} type="date" value={to} onChange={(event) => { setTo(event.target.value); reset(); }} /></label></div>}
+    {points.length ? <>
+      <p className="chart-latest">Latest in view: <b>{points.at(-1).value}{unit ? ` ${unit}` : ''}</b> · {shortTimestamp(points.at(-1).dateTime)}</p>
+      <p className="chart-density-note">Range {bounds.low}–{bounds.high}{unit ? ` ${unit}` : ''}. {sampled.length < points.length ? `${sampled.length} original points shown, preserving time-bucket minima/maxima. Hover or use arrow keys to inspect any of the ${points.length.toLocaleString()} readings.` : 'Hover or use arrow keys to inspect readings.'} Gaps over 7 days are not connected. Source outliers, including zero, are retained.</p>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${metric}: ${points.length} readings, ${sampled.length} displayed points`}>
+        {[0, 1, 2].map((step) => { const value = bounds.max - (bounds.max - bounds.min) * step / 2; return <g key={step}><line x1={left} x2={width - right} y1={y(value)} y2={y(value)} className="chart-grid" /><text x={left - 8} y={y(value) + 4} textAnchor="end" className="chart-axis-label">{Number(value.toFixed(1))}</text></g>; })}
+        <path d={path} className="chart-line" />
+        {sampled.map((point, index) => <circle key={`${point.time}-${index}`} cx={x(point.time)} cy={y(point.value)} r={points.length > 200 ? 1.5 : 2.5} className="chart-point" />)}
+        {[...new Set([start, Math.round((start + end) / 2), end])].map((time, index, times) => <text key={time} x={x(time)} y={height - 16} textAnchor={index === 0 ? 'start' : index === times.length - 1 ? 'end' : 'middle'} className="chart-date-label">{shortDate(new Date(time).toString())}</text>)}
+        <rect className="chart-interaction" x={left} y={top} width={width - left - right} height={height - top - bottom} fill="transparent" tabIndex="0" role="slider" aria-label={`${metric} reading selector`} aria-valuemin={1} aria-valuemax={points.length} aria-valuenow={activeIndex >= 0 ? activeIndex + 1 : points.length} aria-valuetext={active ? `${active.value} ${unit} ${shortTimestamp(active.dateTime)}` : 'Use arrow keys to inspect readings'} onMouseMove={(event) => { const rect = event.currentTarget.getBoundingClientRect(); const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)); setHoveredIndex(nearestPointIndex(points, start + fraction * (end - start))); }} onMouseLeave={() => setHoveredIndex(null)} onFocus={() => setHoveredIndex(points.length - 1)} onBlur={() => setHoveredIndex(null)} onKeyDown={(event) => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? points.length - 1 : Math.max(0, Math.min(points.length - 1, (activeIndex < 0 ? points.length - 1 : activeIndex) + (event.key === 'ArrowLeft' ? -1 : 1))); setHoveredIndex(index); }} />
+        {active && <g className="chart-tooltip" pointerEvents="none"><line x1={x(active.time)} x2={x(active.time)} y1={top} y2={height - bottom} className="chart-crosshair" /><circle cx={x(active.time)} cy={y(active.value)} r="4" className="chart-point" /><g transform={`translate(${Math.max(left, Math.min(width - right - 245, x(active.time) - 122))}, ${Math.max(2, y(active.value) - 50)})`}><rect width="245" height="43" className="chart-tooltip-box" /><text x="7" y="15" className="chart-tooltip-value">{active.value} {unit}</text><text x="7" y="30" className="chart-tooltip-meta">{shortTimestamp(active.dateTime)} · {active.episodeId}</text></g></g>}
+      </svg>
+      <button className="text-link" type="button" aria-expanded={showTable} onClick={() => { setShowTable(!showTable); setPage(0); }}>{showTable ? 'Hide readings' : `Inspect all ${points.length.toLocaleString()} readings`}</button>
+      {showTable && <div className="chart-readings"><div className="table-wrap"><table className="clinical-table"><thead><tr><th>Timestamp</th><th>Value</th><th>Episode</th></tr></thead><tbody>{rows.map((point, index) => <tr key={index}><td>{shortTimestamp(point.dateTime)}</td><td>{point.value} {unit}</td><td>{point.episodeId}</td></tr>)}</tbody></table></div><div className="chart-controls"><button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page + 1} of {Math.ceil(points.length / 50)}</span><button type="button" disabled={(page + 1) * 50 >= points.length} onClick={() => setPage(page + 1)}>Next</button></div></div>}
+    </> : <p className="empty-state">No readings in this date range.</p>}
   </figure>;
 }

@@ -181,7 +181,7 @@ export function buildPatientProfile(episodeRecords) {
       episodes: item.episodes.sort((a, b) => String(a.date).localeCompare(String(b.date))),
     })).sort((a, b) => a.name.localeCompare(b.name)),
     allergies: [...allergies.values()],
-    vitalReadings: vitalReadings.sort((a, b) => compareDateValues(a.dateTime, b.dateTime)),
+    vitalReadings: [...new Map(vitalReadings.map((reading) => [keyOf(reading.name, dateSortValue(reading.dateTime) ?? reading.dateTime, reading.value, reading.unit), reading])).values()].sort((a, b) => compareDateValues(a.dateTime, b.dateTime)),
     labReadings: [...new Map(labReadings.map((reading) => [keyOf(reading.episodeId, reading.name, reading.dateTime, reading.value, reading.unit), reading])).values()].sort((a, b) => compareDateValues(a.dateTime, b.dateTime)),
   };
 }

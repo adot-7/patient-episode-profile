@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSansysConnection, fetchEpisodePatient, fetchPatientShell } from './sansys.js';
 import { generateEpisodeSummary, generateLongitudinalSummary } from './ai.js';
+import { episodeBrief } from '../shared/episodeBrief.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -37,6 +38,7 @@ export function createApp() {
     try {
       res.json(await fetchEpisodePatient(req.params.dfn, req.query.episodeId, {
         includeNoteDetails: req.query.includeNoteDetails !== 'false',
+        noteDetailLimit: req.query.noteDetailLimit === undefined ? undefined : Math.max(0, Math.min(48, Number(req.query.noteDetailLimit) || 0)),
       }));
     } catch (error) {
       next(error);
@@ -61,7 +63,7 @@ export function createApp() {
           const episode = selectedEpisodes[cursor];
           cursor += 1;
           try {
-            patients.push(await fetchEpisodePatient(req.params.dfn, episode.id, { includeNoteDetails: true }));
+            patients.push(await fetchEpisodePatient(req.params.dfn, episode.id, { includeNoteDetails: true, noteDetailLimit: 4 }));
           } catch (error) {
             failures.push({ episodeId: episode.id, error: error.message || 'Episode data could not be loaded.' });
           }
@@ -75,11 +77,14 @@ export function createApp() {
       return res.json({
         ...generated,
         backgroundHistory,
+        episodeBriefs: patients.map((patient) => ({ episodeId: patient.episodeId, ...episodeBrief(patient) })),
+        timelineEvidence: patients.map((patient) => ({ episodeId: patient.episodeId, diagnoses: patient.diagnoses.slice(0, 100), problems: patient.problems.slice(0, 100), medications: patient.medications.filter((item) => item.needsVerification || item.provenance?.some((source) => source.sourceType === 'clinical-note')).slice(0, 64) })),
         coverage: {
           requestedEpisodes: selectedEpisodes.length,
           summarizedEpisodes: patients.length,
           failedEpisodes: failures,
           truncated: (shell.episodes || []).length > selectedEpisodes.length,
+          noteDetailLimitPerEpisode: 4,
         },
       });
     } catch (error) {
@@ -88,7 +93,7 @@ export function createApp() {
   });
   app.post(`${apiPath}/patients/:dfn/episode-summary`, async (req, res, next) => {
     try {
-      const patient = await fetchEpisodePatient(req.params.dfn, req.body?.episodeId, { includeNoteDetails: true });
+      const patient = await fetchEpisodePatient(req.params.dfn, req.body?.episodeId, { includeNoteDetails: true, noteDetailLimit: 8 });
       res.json(await generateEpisodeSummary(patient, { regenerate: req.body?.regenerate === true }));
     } catch (error) {
       next(error);
