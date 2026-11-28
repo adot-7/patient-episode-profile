@@ -1,4 +1,5 @@
 import { isVitalMeasurementOrder, recordedVitals } from '../shared/vitals.js';
+import { episodeStartDateTime } from '../shared/episodes.js';
 
 const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 
@@ -52,7 +53,7 @@ export function buildLocalEvidence(patients, headings) {
 
   for (const patient of patients) {
     const episode = patient.episode || {};
-    const anchor = add(patient, episode.startDate, `${episode.visitType || 'Recorded'} episode recorded${episode.label ? ` · ${episode.label}` : ''}.`, longitudinal ? [main, course] : [], 'episode');
+    const anchor = add(patient, episodeStartDateTime(episode) || episode.startDate, `${episode.visitType || 'Recorded'} episode recorded${episode.label ? ` · ${episode.label}` : ''}.`, longitudinal ? [main, course] : [], 'episode');
     episodeAnchors.push(anchor);
     for (const item of evenly(patient.complaints || [], 10)) {
       // Keep placeholder/test entries in the source record, but not as clinical highlights.
@@ -60,7 +61,7 @@ export function buildLocalEvidence(patients, headings) {
       add(patient, item.date, `Recorded complaint: ${item.name}${item.remark ? ` · ${item.remark}` : ''}`, [main, course]);
     }
     for (const item of (patient.diagnoses || []).slice(0, 12)) {
-      add(patient, item.dateEntered, `${item.isPrimary ? 'Primary diagnosis' : 'Diagnosis'} recorded: ${item.diagnosis}`, [main, diagnoses, course]);
+      add(patient, item.dateEntered, `${item.isPrimary ? 'Primary diagnosis' : 'Diagnosis'} recorded: ${item.diagnosis}`, [main, diagnoses, course], 'diagnosis');
     }
     for (const item of (patient.problems || []).slice(0, 20)) {
       const fact = `Problem: ${item.problem} · recorded status ${item.status || 'not supplied'}${item.dateOnset ? ' · date shown is onset, not a status-change date' : ''}`;
@@ -195,16 +196,20 @@ export function buildLocalEvidence(patients, headings) {
       summaryMode: 'evidence-selection',
     };
   }
-  return { prompt, schema, render };
+  function sourceSelections() {
+    return { sections: Object.fromEntries(Object.entries(schema.properties.sections.properties).map(([title, section]) => {
+      const slots = Object.keys(section.properties);
+      const ids = section.properties.item1.enum.filter(Boolean);
+      const clinical = ids.filter((id) => evidence.get(id).kind !== 'vital');
+      const candidates = clinical.length ? clinical : ids;
+      const chosen = evenly(candidates, Math.min(slots.length, candidates.length));
+      return [title, Object.fromEntries(slots.map((slot, index) => [slot, chosen[index] || '']))];
+    })) };
+  }
+  return { prompt, schema, render, sourceSelections };
 }
 
 export function recordedEvidenceSummary(patients, headings) {
   const packet = buildLocalEvidence(patients, headings);
-  const sections = Object.fromEntries(Object.entries(packet.schema.properties.sections.properties).map(([title, section]) => {
-    const slots = Object.keys(section.properties);
-    const ids = section.properties.item1.enum.filter(Boolean);
-    const chosen = evenly(ids, Math.min(slots.length, ids.length));
-    return [title, Object.fromEntries(slots.map((slot, index) => [slot, chosen[index] || '']))];
-  }));
-  return { ...packet.render(JSON.stringify({ sections })), provider: 'recorded', model: 'source-excerpts', summaryMode: 'recorded-facts' };
+  return { ...packet.render(JSON.stringify(packet.sourceSelections())), provider: 'recorded', model: 'source-excerpts', summaryMode: 'recorded-facts' };
 }

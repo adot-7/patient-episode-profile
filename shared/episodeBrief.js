@@ -12,5 +12,6 @@ export function episodeBrief(patient) {
     presentation: complaints.slice(0, 2).join('; ') || 'Not recorded',
     course: courseNote ? `${clean(courseNote.text).slice(0, 170)}${clean(courseNote.text).length > 170 ? '…' : ''}` : started.length ? `Medication orders from ${started[0]}${started.at(-1) !== started[0] ? ` to ${started.at(-1)}` : ''}` : 'No dated course recorded',
     date: courseNote?.date || started[0] || '',
+    courseSource: courseNote ? 'note' : started.length ? 'orders' : 'none',
   };
 }

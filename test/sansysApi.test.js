@@ -211,6 +211,22 @@ test('same-day sibling visits share a bounded date fallback instead of reopening
   const response = await request(createApp()).get('/api/patients/SIBLING-DATES/shell');
   assert.equal(response.status, 200);
   assert.ok(response.body.episodes.filter((episode) => episode.startDate === '2026-06-03').every((episode) => episode.dateTo === '2026-06-21'));
+  assert.equal(response.body.episodes[0].startDateTime, '2026-06-22T10:00');
+  assert.equal(response.body.episodes[1].startDateTime, '2026-06-03T20:57');
+});
+
+test('historical medication absence discloses later-date source orders excluded by the fallback window', async () => {
+  globalThis.fetch = async (input, options) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/clinical-notes/list') return jsonResponse({ data: [], total_records: 0 });
+    if (path === '/med/list') return jsonResponse({ data: { orders: [{ medication_name: 'Later source medicine', start_date: '04 NOV 2026 15:07', status: 'PENDING' }] } });
+    return sansysFixtureFetch(input, options);
+  };
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2024&includeNoteDetails=false');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.medications.length, 0);
+  assert.equal(response.body.medicationCoverage.returnedOrders, 1);
+  assert.equal(response.body.medicationCoverage.excludedOutsideWindow, 1);
 });
 
 test('lightweight episode requests fetch no note details and concurrent identical requests share upstream work', async () => {

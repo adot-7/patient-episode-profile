@@ -1,3 +1,5 @@
+import { episodeStartDateTime, compareEpisodes } from '../shared/episodes.js';
+
 const BASE_URL = (process.env.SANSYS_BASE_URL || 'http://182.70.249.137:5050').replace(/\/$/, '');
 const DUZ = Number(process.env.SANSYS_DUZ || 1);
 const TIMEOUT_MS = Number(process.env.SANSYS_TIMEOUT_MS || 30000);
@@ -155,12 +157,14 @@ function buildEpisodes(raw) {
         label,
         visitType,
         startDate: parseEpisodeDate(label),
+        startDateTime: episodeStartDateTime({ label }),
+        startPrecision: episodeStartDateTime({ label }) ? 'minute' : 'date',
         admissionId,
         admissionIen: admissionId,
       });
     }
   }
-  const result = [...episodes.values()].sort((left, right) => right.startDate.localeCompare(left.startDate));
+  const result = [...episodes.values()].sort((left, right) => compareEpisodes(right, left));
   result.forEach((episode, index) => {
     episode.dateFrom = episode.startDate;
     const previousSameType = result.slice(0, index).findLast((candidate) => candidate.visitType === episode.visitType && candidate.startDate > episode.startDate);
@@ -700,6 +704,14 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
     problems,
     complaints,
     medications,
+    medicationCoverage: {
+      returnedOrders: listOf(medicationsRaw, 'orders').length,
+      matchedDatedWindow: endpointMedications.filter((item) => parseLooseDate(item.startDate || item.stopDate)).length,
+      undatedOrders: endpointMedications.filter((item) => !parseLooseDate(item.startDate || item.stopDate)).length,
+      excludedOutsideWindow: listOf(medicationsRaw, 'orders').length - endpointMedications.length,
+      visitType: episode.visitType || 'recorded',
+      association: 'Requested visit plus fallback date window; source rows may not contain an episode ID.',
+    },
     activeMedications: medications.filter((item) => [item.status, ...(item.statuses || [])].some((status) => clean(status).toLowerCase() === 'active')),
     dischargeMedications: medications.filter((item) => [item.status, ...(item.statuses || [])].some((status) => clean(status).toLowerCase() === 'active') && !/(infusion|injection|\binj\b|\biv\b|intraven|vial|ampoule|\bamp\b|dextrose|saline|chemotherapy|dressing)/i.test(`${item.medication} ${item.service} ${item.route}`)),
     allergies: {

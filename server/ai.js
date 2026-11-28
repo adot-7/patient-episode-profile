@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { buildLocalEvidence, recordedEvidenceSummary } from './localEvidence.js';
 import { validateSourceClaims, sourceAvailability } from './sourceChecks.js';
 import { isVitalMeasurementOrder, recordedVitals } from '../shared/vitals.js';
+import { compareEpisodes } from '../shared/episodes.js';
 
 const MODEL = process.env.BHARATCODE_MODEL || process.env.OPENAI_MODEL || 'qwen-3.8-27b';
 const BASE_URL = (process.env.BHARATCODE_BASE_URL || process.env.OPENAI_BASE_URL || 'https://bharatcode.ai/api/model/v1').replace(/\/$/, '');
@@ -485,7 +486,7 @@ function longitudinalPrompt(episodes) {
 
 export async function generateLongitudinalSummary(episodes, options = {}) {
   const patients = (Array.isArray(episodes) ? episodes : []).filter((patient) => patient && patient.episode)
-    .sort((left, right) => String(left.episode.startDate || '').localeCompare(String(right.episode.startDate || '')));
+    .sort((left, right) => compareEpisodes(left.episode, right.episode));
   if (!patients.length) throw Object.assign(new Error('No loaded episode data is available for a longitudinal summary.'), { status: 400 });
   const localEvidence = providerMode() === 'ollama' ? buildLocalEvidence(patients, LONGITUDINAL_HEADINGS) : null;
   const result = localEvidence

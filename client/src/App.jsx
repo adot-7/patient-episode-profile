@@ -5,7 +5,7 @@ import VitalsChart from './VitalsChart.jsx';
 import LabTrendChart from './LabTrendChart.jsx';
 import { isVitalMeasurementOrder, vitalParameterRows } from '../../shared/vitals.js';
 import ClinicalTimeline from './ClinicalTimeline.jsx';
-import { episodeBrief, latestEpisodeId, mergeTimelineEvidence } from './timelineData.js';
+import { episodeBrief, latestEpisodeId, latestEpisodeIds, compareEpisodes, episodeStartDateTime, mergeTimelineEvidence } from './timelineData.js';
 
 const OVERVIEW = '__overview__';
 
@@ -22,7 +22,7 @@ function displayName(patient) {
 
 function episodeLabel(episode) {
   const label = String(episode?.label || episode?.name || episode?.id || 'Recorded episode');
-  return label.replace(/^\d{1,2}\s+[A-Z]{3}\s+\d{4}\s+\d{1,2}:\d{2}\s+-\s*/i, '');
+  return label.replace(/^\d{1,2}\s+[A-Z]{3}[ ,]+\d{4}\s+\d{1,2}:\d{2}\s*-?\s*/i, '') || 'Recorded visit';
 }
 
 function uniqueProvenance(facts) {
@@ -266,12 +266,14 @@ function DiagnosisCard({ patient }) {
   </Card>;
 }
 
-function EpisodeMedicationCard({ patient }) {
+function EpisodeMedicationCard({ patient, alternatives = [], onEpisode }) {
   const [expanded, setExpanded] = useState(false);
   const medications = [...(patient.medications || [])].sort((left, right) => Number(String(right.status).toLowerCase() === 'active') - Number(String(left.status).toLowerCase() === 'active') || compareDateValues(left.startDate, right.startDate));
   const visible = expanded ? medications : medications.slice(0, 6);
-  return <Card title="Medication records">
+  const coverage = patient.medicationCoverage;
+  return <Card title={`Medications · ${medications.length} orders`} className="episode-medications">
     <p className="coverage-note">Recorded orders and dates; an ACTIVE order does not confirm administration or current use.</p>
+    {coverage?.excludedOutsideWindow > 0 && <p className="medication-source-notice">Sansys returned {coverage.returnedOrders} orders; {coverage.excludedOutsideWindow} were dated outside this visit's fallback date window ({patient.episode?.dateFrom || 'start unknown'} – {patient.episode?.dateTo || 'open'}). Those orders are not assigned to this episode. The source response does not establish a complete medication history.</p>}
     {medications.length ? <div className="fact-list medication-course-grid">{visible.map((medication, index) => {
       const statuses = medicationStatuses(medication);
       return <article className="fact-row" key={`${medication.medication}-${index}`}>
@@ -279,8 +281,9 @@ function EpisodeMedicationCard({ patient }) {
       <span>{[medication.schedule, medication.scheduleType, medication.route].filter(Boolean).join(' · ') || 'Schedule / route not recorded'}</span>
        <dl className="medication-dates"><div><dt>Start</dt><dd>{medication.startDate || 'Not recorded'}</dd></div><div><dt>Stop</dt><dd>{medication.stopDate || 'Not recorded'}</dd></div></dl>
       </article>;
-    })}</div> : <Empty />}
+    })}</div> : <Empty>{coverage?.excludedOutsideWindow ? 'No dated medication orders match this episode window. Other-date source orders were excluded, not silently treated as this episode’s treatment.' : `Sansys returned no medication orders for this ${patient.episode?.visitType || 'recorded'} visit. This does not mean the patient has no medication history.`}</Empty>}
     {medications.length > 6 && <button className="text-link" type="button" onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `Show all ${medications.length} medication orders`}</button>}
+    {!medications.length && alternatives.length > 0 && <div className="medication-other-visits"><strong>Orders available in other visits</strong>{alternatives.slice(0, 3).map(({ patient: other }) => <button className="text-link" type="button" key={other.episodeId} onClick={() => onEpisode?.(other.episodeId)}>{other.episode?.visitType || 'Visit'} · {shortTimestamp(episodeStartDateTime(other.episode) || other.episode?.startDate)} · {other.medications.length} orders · {other.episodeId}</button>)}</div>}
   </Card>;
 }
 
@@ -397,7 +400,7 @@ function AiSummary({ summary, only, exclude = [], records, onEpisode }) {
   </section>)}</div>;
 }
 
-function EpisodeView({ record, dfn, aiState, onRegenerate }) {
+function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, onEpisode }) {
   const [details, setDetails] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
@@ -431,9 +434,9 @@ function EpisodeView({ record, dfn, aiState, onRegenerate }) {
         : <p className="empty-state">{aiLoading ? 'Generating this episode summary from its recorded data…' : aiError ? 'AI summary unavailable. Recorded episode facts are shown below.' : 'Historical episode summaries are generated only when requested. Recorded data is available below.'}</p>}
     </Card>
     {!aiSummary && <EpisodeReport patient={patient} />}
+    <EpisodeMedicationCard patient={patient} alternatives={medicationVisits?.filter(({ patient: other }) => other.episodeId !== patient.episodeId)} onEpisode={onEpisode} />
     <VitalParameters records={episodeRecords} />
     <LabResults records={episodeRecords} />
-    <EpisodeMedicationCard patient={patient} />
      <Card title="Vital-sign trends" eyebrow="Recorded measurements"><TrendCards readings={vitals} emptyMessage="No numeric vital measurements are recorded within this episode's date range. Measurements from other episodes are excluded." /></Card>
     <details className="episode-details">
       <summary>Detailed episode records · {snapshot.diagnosisCount} diagnoses · {snapshot.medicationCount} medication entries · {snapshot.noteCount} notes</summary>
@@ -443,7 +446,6 @@ function EpisodeView({ record, dfn, aiState, onRegenerate }) {
         <Card title="Presenting complaints" eyebrow="Episode record">
           {snapshot.complaints.length ? <ul className="clean-list">{(patient.complaints || []).map((complaint, index) => <li key={`${complaint.name}-${index}`}><strong>{complaint.name}</strong>{complaint.type && <span>{complaint.type}</span>}{complaint.remark && <p>{complaint.remark}</p>}{complaint.date && <small>{complaint.date}</small>}</li>)}</ul> : <Empty />}
         </Card>
-        <EpisodeMedicationCard patient={patient} />
       <OrderCard title="Laboratory orders" items={(patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order))} labelKey="name" dateKey="orderDateTime" />
       <OrderCard title="Radiology orders" items={patient.radOrders} labelKey="procedure" dateKey="dateTime" />
       </div>
@@ -582,7 +584,7 @@ export default function App() {
       const patientShell = await fetchPatientShell(dfn, controller.signal, contextEpisodeId);
       if (controller.signal.aborted) return;
       const episodes = patientShell.episodes || [];
-      const latestId = latestEpisodeId(episodes);
+      const latestId = latestEpisodeId(episodes, patientShell.episodeId);
       setShell(patientShell);
       setSelectedEpisode(contextEpisodeId || OVERVIEW);
       if (!episodes.length) {
@@ -637,10 +639,12 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [initialContext.dfn]);
 
-  const [episodeOrder, setEpisodeOrder] = useState('oldest');
-  const navigationEpisodes = useMemo(() => [...(shell?.episodes || [])].sort((left, right) => (episodeOrder === 'oldest' ? 1 : -1) * compareDateValues(left.startDate, right.startDate)), [shell, episodeOrder]);
+  const [episodeOrder, setEpisodeOrder] = useState('newest');
+  const navigationEpisodes = useMemo(() => [...(shell?.episodes || [])].sort((left, right) => (episodeOrder === 'oldest' ? 1 : -1) * compareEpisodes(left, right)), [shell, episodeOrder]);
   const briefs = useMemo(() => new Map([...successfulRecords.map(({ patient }) => [patient.episodeId, episodeBrief(patient)]), ...(longitudinal.episodeBriefs || []).map((brief) => [brief.episodeId, brief])]), [successfulRecords, longitudinal.episodeBriefs]);
-  const latestId = latestEpisodeId(shell?.episodes);
+  const latestIds = latestEpisodeIds(shell?.episodes);
+  const latestId = latestEpisodeId(shell?.episodes, shell?.episodeId);
+  const medicationVisits = useMemo(() => successfulRecords.filter(({ patient }) => patient.medications?.length).slice().sort((left, right) => compareEpisodes(right.patient.episode, left.patient.episode)), [successfulRecords]);
 
   return <div className="app-shell">
     <header className="app-header">
@@ -669,20 +673,20 @@ export default function App() {
             <button type="button" className={`nav-item nav-overview ${selectedEpisode === OVERVIEW ? 'nav-selected' : ''}`} onClick={() => setSelectedEpisode(OVERVIEW)}>
               <span><strong>Patient overview</strong><small>Across all episodes</small></span>
             </button>
-            {latestId && <button type="button" className="nav-item nav-latest" onClick={() => setSelectedEpisode(latestId)}><span><strong>Jump to latest episode</strong><small>{shell.episodes.find((episode) => episode.id === latestId)?.startDate ? shortDate(shell.episodes.find((episode) => episode.id === latestId).startDate) : latestId}</small></span></button>}
+            {latestId && <div className="latest-visits" data-summary-target={latestId}><strong>{latestIds.length > 1 ? `${latestIds.length} visits share the latest time` : 'Latest recorded visit'}</strong><span>{shortTimestamp(episodeStartDateTime(shell.episodes.find((episode) => episode.id === latestId)) || shell.episodes.find((episode) => episode.id === latestId)?.startDate)}</span><div>{shell.episodes.filter((episode) => latestIds.includes(episode.id)).map((episode) => <button type="button" key={episode.id} onClick={() => setSelectedEpisode(episode.id)}>{episode.visitType} · {episode.id}</button>)}</div>{latestIds.length > 1 && <small>Same timestamp; no visit is later than another. {latestIds.includes(shell.episodeId) ? 'The source default selects' : 'The summary target among these tied visits is'} {latestId} for automatic summarization.</small>}</div>}
             <div className="episode-nav-heading"><span>Recorded episodes</span><span>{navigationEpisodes.length}</span></div>
             <div className="episode-nav-list">{navigationEpisodes.map((episode) => {
               const brief = briefs.get(episode.id);
               const failure = failedRecords.find((item) => item.episode.id === episode.id);
-              return <button type="button" className={`nav-item episode-nav-item ${selectedEpisode === episode.id ? 'nav-selected' : ''}`} key={episode.id} onClick={() => setSelectedEpisode(episode.id)}>
+              return <button type="button" className={`nav-item episode-nav-item ${selectedEpisode === episode.id ? 'nav-selected' : ''}`} data-episode-id={episode.id} key={episode.id} onClick={() => setSelectedEpisode(episode.id)}>
                 <span className="nav-timeline-mark" />
-                <span className="episode-brief"><strong>{episode.startDate ? shortDate(episode.startDate) : episode.id}{episode.id === latestId && <span className="latest-episode-badge">Latest</span>}</strong><small>{episode.visitType || 'Recorded'} · {episode.id}</small><span className="episode-place">{episodeLabel(episode)}</span>{brief ? <dl><div><dt>Primary diagnosis</dt><dd>{brief.primary}</dd></div><div><dt>Presentation</dt><dd>{brief.presentation}</dd></div><div><dt>Course</dt><dd>{brief.course}{brief.date && <small>{shortDate(brief.date)}</small>}</dd></div></dl> : <small>{failure ? 'Could not load source records' : 'Loading clinical records…'}</small>}</span>
+                <span className="episode-brief"><strong>{episode.startDate ? shortTimestamp(episodeStartDateTime(episode) || episode.startDate) : episode.id}{latestIds.includes(episode.id) && <span className="latest-episode-badge">{latestIds.length > 1 ? 'Latest time · tied' : 'Latest'}</span>}</strong><small>{episode.visitType || 'Recorded'} · {episode.id}</small><span className="episode-place">{episodeLabel(episode)}</span>{brief ? <dl><div><dt>Primary diagnosis</dt><dd>{brief.primary}</dd></div><div><dt>Presentation</dt><dd>{brief.presentation}</dd></div><div><dt>Course</dt><dd>{brief.course}{brief.date && brief.courseSource === 'note' && <small>{shortDate(brief.date)}</small>}</dd></div></dl> : <small>{failure ? 'Could not load source records' : 'Loading clinical records…'}</small>}</span>
               </button>;
             })}</div>
           </aside>
           <section className="profile-content" aria-live="polite">
              {selectedEpisode === OVERVIEW ? <PatientOverview shell={shell} records={successfulRecords} profile={profile} failedRecords={failedRecords} onEpisode={setSelectedEpisode} longitudinal={longitudinal} onRegenerate={() => createLongitudinalSummary(loadedDfn, successfulRecords.map((record) => record.episode.id), true)} />
-              : selectedRecord ? <EpisodeView key={`${loadedDfn}:${selectedRecord.patient.episodeId}`} record={selectedRecord} dfn={loadedDfn} aiState={aiSummaries[selectedRecord.patient.episodeId]} onRegenerate={() => regenerateEpisodeSummary(loadedDfn, selectedRecord.patient.episodeId)} />
+              : selectedRecord ? <EpisodeView key={`${loadedDfn}:${selectedRecord.patient.episodeId}`} record={selectedRecord} dfn={loadedDfn} aiState={aiSummaries[selectedRecord.patient.episodeId]} onRegenerate={() => regenerateEpisodeSummary(loadedDfn, selectedRecord.patient.episodeId)} medicationVisits={medicationVisits} onEpisode={setSelectedEpisode} />
                 : selectedFailure ? <div className="error-banner episode-failure-view"><strong>Episode unavailable</strong><span>{selectedFailure.error}</span></div>
                 : <div className="episode-pending"><span className="loading-spinner" /><strong>Loading episode summary…</strong><span>Episode records may take a short time to retrieve.</span></div>}
             <ProvenanceAppendix records={successfulRecords} />
