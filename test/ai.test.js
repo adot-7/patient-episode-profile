@@ -19,10 +19,18 @@ function structuredResponse(headings, firstText) {
   return JSON.stringify({ sections: headings.map((title, index) => ({ title, items: [index === 0 ? firstText : 'Not recorded in supplied records.'] })) });
 }
 
+function extractionResponse(prompt) {
+  if (!prompt.startsWith('NOTE_EVIDENCE_SELECTION:')) return null;
+  const { passages } = JSON.parse(prompt.split('\n\n').at(-1));
+  return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ reviewedIds: passages.map((passage) => passage.id), selectedIds: passages.slice(0, 1).map((passage) => passage.id) }) } }] }) };
+}
+
 before(() => {
   globalThis.fetch = async (url, options) => {
     assert.equal(url, 'https://bharatcode.ai/api/model/v1/chat/completions');
     const body = JSON.parse(options.body);
+    const extracted = extractionResponse(body.messages[1].content);
+    if (extracted) return extracted;
     assert.equal(body.model, 'qwen-3.8-27b');
     assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
     assert.match(body.messages[0].content, /Never fabricate/);
@@ -104,6 +112,8 @@ test('longitudinal AI uses chronological source evidence and limits monitoring t
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
     const prompt = body.messages[1].content;
+    const extracted = extractionResponse(prompt);
+    if (extracted) return extracted;
     assert.equal(body.max_tokens, 2400);
     assert.ok(prompt.indexOf('earlier-episode') < prompt.indexOf('later-episode'));
     assert.match(prompt, /do not predict|Do not predict/);
@@ -175,4 +185,41 @@ test('large episode prompts sample source measurements and orders instead of sen
   };
   const result = await generateEpisodeSummary({ episode: { id: 'large' }, vitals: Array.from({ length: 6000 }, (_, index) => ({ dateTime: new Date(Date.UTC(2026, 0, 1) + index * 60000).toISOString(), measurements: [{ name: 'PULSE', value: '80' }], provenance: [{ endpoint: 'repetitive metadata' }] })), medications: Array.from({ length: 5000 }, () => ({ medication: 'Source medication', status: 'PENDING' })) });
   assert.equal(result.sections.length, 6);
+});
+
+test('longitudinal trimming protects sparse fetched note bodies and exposes actual source coverage', async () => {
+  const bodies = [0, 66, 133, 199].map((position) => ({ noteIen: `source-${position}`, title: 'Nursing note', dateOfEntry: '2026-06-22', content: [`Recorded source observation ${position}. `.repeat(10), 'Medication NOT ADMINISTERED because approval was not given.'] }));
+  const patients = Array.from({ length: 19 }, (_, index) => ({
+    episode: { id: `visit-${index}`, startDate: '2026-06-22' },
+    notes: Array.from({ length: 200 }, (_, position) => {
+      const body = index < 5 && bodies.find((note) => note.noteIen === `source-${position}`);
+      return body || { noteIen: `${index}-header-${position}`, title: 'Unfetched note header', content: [] };
+    }),
+    medications: Array.from({ length: 120 }, () => ({ medication: 'Recorded medication '.repeat(15), status: 'PENDING' })),
+  }));
+  let sent;
+  globalThis.fetch = async (_url, options) => {
+    const prompt = JSON.parse(options.body).messages[1].content;
+    sent = JSON.parse(prompt.split('\n\n').at(-1));
+    const notePayload = JSON.parse(prompt.split('\n\n').at(-2));
+    const fullNotes = notePayload.noteEvidence;
+    assert.equal(fullNotes.length, 4);
+    assert.ok(fullNotes.every((note) => note.content.endsWith('Medication NOT ADMINISTERED because approval was not given.') && !note.truncated));
+    assert.ok(fullNotes.every((note) => note.sourceEpisodeIds.length === 5));
+    assert.equal(sent[0].inputCoverage.notes.available, 200);
+    assert.equal(sent[0].inputCoverage.notes.bodiesAvailable, 4);
+    assert.equal(sent[0].inputCoverage.medications.available, 120);
+    assert.ok(sent[0].inputCoverage.medications.included < 32);
+    assert.ok(JSON.stringify(sent).length <= 100000);
+    assert.ok(prompt.length < 140000);
+    assert.doesNotMatch(prompt, /Unfetched note header/);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: structuredResponse(longitudinalHeadings, 'Not recorded in supplied records.') } }] }) };
+  };
+  const result = await generateLongitudinalSummary(patients);
+  assert.equal(result.inputCoverage.notes.fetchedBodyInstances, 20);
+  assert.equal(result.inputCoverage.notes.uniqueFetchedBodies, 4);
+  assert.equal(result.inputCoverage.notes.includedUniqueBodies, 4);
+  assert.equal(result.inputCoverage.notes.duplicateBodyInstances, 16);
+  assert.equal(result.inputCoverage.notes.omittedUniqueBodies, 0);
+  assert.deepEqual(result.inputCoverage.episodes[0].notes, sent[0].inputCoverage.notes);
 });

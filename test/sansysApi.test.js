@@ -250,6 +250,8 @@ test('repeated upstream note pages terminate rather than looping forever', async
   assert.equal(response.status, 200);
   assert.equal(pages, 2);
   assert.equal(response.body.notes.length, 25);
+  assert.equal(response.body.noteCoverage.indexComplete, false);
+  assert.equal(response.body.noteCoverage.stopReason, 'repeated-page');
 });
 
 test('note enrichment reuses initial endpoint records and returns disclosed bounded detail coverage', async () => {
@@ -262,6 +264,83 @@ test('note enrichment reuses initial endpoint records and returns disclosed boun
   assert.equal(response.body.noteCoverage.detailLimit, 1);
   assert.equal(response.body.noteCoverage.headerLimit, 200);
   assert.ok(response.body.medications.some((item) => item.medication === 'Note-only medication'));
+});
+
+test('complete note retrieval paginates past 200 and opens every note, including the final source note', async () => {
+  const opened = new Set();
+  let active = 0;
+  let maxActive = 0;
+  globalThis.fetch = async (input, options = {}) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/clinical-notes/list') {
+      const { offset, limit } = JSON.parse(options.body);
+      return jsonResponse({ total_records: 219, data: Array.from({ length: Math.max(0, Math.min(limit, 219 - offset)) }, (_, index) => ({ note_ien: `N-${offset + index}`, note_title: 'Progress', date_of_entry: '2025-01-12' })) });
+    }
+    if (path.startsWith('/clinical-notes/view/N-')) {
+      const id = path.split('/').at(-1);
+      active += 1; maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active -= 1; opened.add(id);
+      return jsonResponse({ data: { content: [{ questions: [{ question: 'Course', answer: id === 'N-218' ? 'Medication NOT ADMINISTERED; approval not given.' : 'Recorded source observation.' }] }] } });
+    }
+    return sansysFixtureFetch(input, options);
+  };
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=true&noteDetailLimit=all');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.notes.length, 219);
+  assert.equal(opened.size, 219);
+  assert.ok(opened.has('N-21') && opened.has('N-218'));
+  assert.ok(maxActive <= 4);
+  assert.equal(response.body.noteCoverage.sourceReportedTotal, 219);
+  assert.equal(response.body.noteCoverage.loadedDetails, 219);
+  assert.equal(response.body.noteCoverage.retrievalComplete, true);
+  assert.match(response.body.notes.at(-1).content[0], /NOT ADMINISTERED/);
+});
+
+test('complete retrieval distinguishes empty and failed details and retries failed details on a later request', async () => {
+  let down = true;
+  globalThis.fetch = async (input, options = {}) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/clinical-notes/list') return jsonResponse({ total_records: 2, data: [{ note_ien: 'EMPTY', date_of_entry: '2025-01-12' }, { note_ien: 'FAILED', date_of_entry: '2025-01-12' }] });
+    if (path === '/clinical-notes/view/EMPTY') return jsonResponse({ data: { content: [] } });
+    if (path === '/clinical-notes/view/FAILED') return down ? jsonResponse({ message: 'Service unavailable' }) : jsonResponse({ data: { content: [{ questions: [{ question: 'Course', answer: 'Recovered source response.' }] }] } });
+    return sansysFixtureFetch(input, options);
+  };
+  const app = createApp();
+  const url = '/api/patients/TEST-PROFILE-1?episodeId=1-2025&noteDetailLimit=all';
+  const first = await request(app).get(url);
+  assert.equal(first.body.noteCoverage.emptyDetails, 1);
+  assert.equal(first.body.noteCoverage.failedDetails, 1);
+  assert.equal(first.body.noteCoverage.retrievalComplete, false);
+  assert.deepEqual(first.body.noteCoverage.failedNoteIds, ['FAILED']);
+  down = false;
+  const second = await request(app).get(url);
+  assert.equal(second.body.noteCoverage.failedDetails, 0);
+  assert.equal(second.body.noteCoverage.loadedDetails, 1);
+  assert.equal(second.body.noteCoverage.retrievalComplete, true);
+});
+
+test('an unsuccessful or malformed note-index response is not treated as a verified empty chart', async () => {
+  for (const payload of [{ success: false, data: [] }, { message: 'Upstream service unavailable' }]) {
+    clearSansysCaches();
+    globalThis.fetch = async (input, options = {}) => new URL(String(input)).pathname === '/clinical-notes/list' ? jsonResponse(payload) : sansysFixtureFetch(input, options);
+    const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&noteDetailLimit=all');
+    assert.equal(response.status, 502);
+    assert.match(response.body.error, /index reported failure|unrecognized response/);
+  }
+});
+
+test('note search finds non-administration in an unsampled source note without calling an AI provider', async () => {
+  globalThis.fetch = async (input, options = {}) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/clinical-notes/view/NOTE-1') return jsonResponse({ data: { content: [{ questions: [{ question: 'Course', answer: 'Medication NOT ADMINISTERED; approval not given.' }] }] } });
+    return sansysFixtureFetch(input, options);
+  };
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1/note-search?episodeId=1-2025&q=approval%20administered');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.coverage.retrievalComplete, true);
+  assert.match(response.body.results[0].passage.text, /NOT ADMINISTERED/);
+  assert.equal(response.body.results[0].noteIen, 'NOTE-1');
 });
 
 test('ISO timestamps do not bypass closed-episode date filtering', async () => {
@@ -337,8 +416,98 @@ test('longitudinal endpoint fetches selected server-side episodes and reports co
     assert.equal(response.status, 200);
     assert.match(response.body.summary, /Dated recorded story/);
     assert.equal(response.body.coverage.summarizedEpisodes, 1);
+    assert.equal(response.body.inputCoverage.notes.uniqueFetchedBodies, 1);
+    assert.equal(response.body.inputCoverage.notes.includedUniqueBodies, 1);
+    assert.equal(response.body.inputCoverage.notes.truncatedUniqueBodies, 0);
+    assert.equal(response.body.inputCoverage.episodes[0].notes.available, 1);
     assert.equal(response.body.backgroundHistory[0].value, 'Former smoker');
     assert.deepEqual(response.body.coverage.failedEpisodes, []);
+  } finally {
+    if (originalKey === undefined) delete process.env.BHARATCODE_API_KEY;
+    else process.env.BHARATCODE_API_KEY = originalKey;
+  }
+});
+
+test('background summary endpoint returns progress and a complete result on the job endpoint', async () => {
+  const originalKey = process.env.BHARATCODE_API_KEY;
+  process.env.BHARATCODE_API_KEY = 'fixture-job-key';
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('/chat/completions')) {
+      const payload = JSON.parse(JSON.parse(options.body).messages[1].content.split('\n\n').at(-1));
+      assert.ok(payload.notes[0].content.includes('Recorded findings.'));
+      const sections = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'].map((title) => ({ title, items: ['Not recorded in supplied records.'] }));
+      return jsonResponse({ choices: [{ message: { content: JSON.stringify({ sections }) } }] });
+    }
+    return sansysFixtureFetch(url, options);
+  };
+  try {
+    const app = createApp();
+    const start = await request(app).post('/api/patients/TEST-PROFILE-1/episode-summary').send({ episodeId: '1-2025', async: true });
+    assert.equal(start.status, 202);
+    assert.ok(start.body.jobId);
+    let job;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      job = await request(app).get(`/api/summary-jobs/${start.body.jobId}`);
+      if (job.body.status === 'completed' || job.body.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(job.body.status, 'completed');
+    assert.equal(job.body.result.inputCoverage.notes.retrievalComplete, true);
+    assert.equal(job.body.result.noteEvidence[0].noteIen, 'NOTE-1');
+    assert.equal(job.headers['cache-control'], 'no-store');
+    assert.equal((await request(app).get('/api/summary-jobs/not-a-real-job')).status, 404);
+  } finally {
+    if (originalKey === undefined) delete process.env.BHARATCODE_API_KEY;
+    else process.env.BHARATCODE_API_KEY = originalKey;
+  }
+});
+
+test('a complete summary job preserves a clinically important note beyond the old 200-header cap', async () => {
+  const originalKey = process.env.BHARATCODE_API_KEY;
+  process.env.BHARATCODE_API_KEY = 'fixture-complete-job-key';
+  const opened = new Set();
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/clinical-notes/list') {
+      const { offset, limit } = JSON.parse(options.body);
+      return jsonResponse({ total_records: 219, data: Array.from({ length: Math.max(0, Math.min(limit, 219 - offset)) }, (_, index) => ({ note_ien: `ALL-${offset + index}`, note_title: 'Clinical source note', date_of_entry: '2025-01-12' })) });
+    }
+    if (url.pathname.startsWith('/clinical-notes/view/ALL-')) {
+      const id = url.pathname.split('/').at(-1); opened.add(id);
+      return jsonResponse({ data: { content: [{ questions: [{ question: 'Course', answer: id === 'ALL-218' ? 'CEFTRIAXONE NOT ADMINISTERED because approval was not given.' : 'Template field: Not entered. '.repeat(10) }] }] } });
+    }
+    if (url.pathname.endsWith('/chat/completions')) {
+      const prompt = JSON.parse(options.body).messages[1].content;
+      if (prompt.startsWith('NOTE_EVIDENCE_SELECTION:')) {
+        const { passages } = JSON.parse(prompt.split('\n\n').at(-1));
+        return jsonResponse({ choices: [{ message: { content: JSON.stringify({ reviewedIds: passages.map((passage) => passage.id), selectedIds: passages.filter((passage) => passage.text.includes('NOT ADMINISTERED')).map((passage) => passage.id) }) } }] });
+      }
+      const payload = JSON.parse(prompt.split('\n\n').at(-1));
+      assert.equal(payload.notes.length, 1);
+      assert.equal(payload.notes[0].noteIen, 'ALL-218');
+      const sections = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'].map((title) => ({ title, items: [title === 'Key Medications' ? `2025-01-12: CEFTRIAXONE NOT ADMINISTERED because approval was not given. [${payload.notes[0].evidenceId}]` : 'Not recorded in supplied records.'] }));
+      return jsonResponse({ choices: [{ message: { content: JSON.stringify({ sections }) } }] });
+    }
+    return sansysFixtureFetch(input, options);
+  };
+  try {
+    const app = createApp();
+    const start = await request(app).post('/api/patients/TEST-PROFILE-1/episode-summary').send({ episodeId: '1-2025', async: true });
+    let job;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      job = await request(app).get(`/api/summary-jobs/${start.body.jobId}`);
+      if (['completed', 'failed'].includes(job.body.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(job.body.status, 'completed');
+    assert.equal(opened.size, 219);
+    const result = job.body.result;
+    assert.equal(result.inputCoverage.notes.uniqueFetchedBodies, 219);
+    assert.equal(result.inputCoverage.notes.passagesSubmitted, 219);
+    assert.equal(result.inputCoverage.notes.retrievalComplete, true);
+    assert.equal(result.inputCoverage.notes.extractionComplete, true);
+    assert.match(result.summary, /NOT ADMINISTERED/);
+    assert.equal(result.noteEvidence[0].noteIen, 'ALL-218');
   } finally {
     if (originalKey === undefined) delete process.env.BHARATCODE_API_KEY;
     else process.env.BHARATCODE_API_KEY = originalKey;

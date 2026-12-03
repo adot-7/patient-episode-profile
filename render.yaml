@@ -21,6 +21,10 @@ services:
         value: "true"
       - key: AI_CACHE_MS
         value: "300000"
+      - key: NOTE_SYNTHESIS_CHARS
+        value: "48000"
+      - key: NOTE_BATCH_CHARS
+        value: "24000"
       - key: SANSYS_BASE_URL
         value: http://182.70.249.137:5050
       - key: SANSYS_TIMEOUT_MS

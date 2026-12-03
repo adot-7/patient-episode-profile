@@ -91,7 +91,7 @@ export function buildLocalEvidence(patients, headings) {
         if (clean(measurement.value)) add(patient, item.dateTime, `Recorded vital parameter: ${measurement.name}: ${measurement.value}${measurement.unit ? ` ${measurement.unit}` : ''}`, [course], 'vital');
       }
     }
-    for (const note of (patient.notes || []).slice(0, 8)) {
+    for (const note of (patient.notes || [])) {
       for (const line of (note.content || []).filter((line) => /^(assessment|progress|course|plan|treatment|discharge|follow[- ]?up|history of present illness|chief complaint)\s*:/i.test(line)).slice(0, 3)) {
         const targets = [course];
         if (/^(history of present illness|chief complaint)/i.test(line)) targets.push(main);

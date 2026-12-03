@@ -419,3 +419,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
   .patient-demographics { gap: 3px 10px; }
   .overview-brief-grid { grid-template-columns: 1fr; }
 }
+.note-evidence { margin-block: 12px; padding: 12px; border: 1px solid #d8e1e8; border-radius: 10px; }
+.note-evidence details { margin-block: 10px; }
+.note-evidence summary { cursor: pointer; overflow-wrap: anywhere; }
+.note-evidence label { display: grid; gap: 6px; margin-block: 12px; }
+.source-note-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; max-height: 360px; overflow: auto; padding: 12px; background: #f5f8fa; }

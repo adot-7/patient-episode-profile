@@ -8,6 +8,7 @@ const CACHE_MS = 60_000;
 const MAX_CACHE_ENTRIES = 12;
 const DEFAULT_NOTE_DETAIL_LIMIT = 48;
 const MAX_NOTE_HEADERS = 200;
+const MAX_COMPLETE_NOTE_HEADERS = 10000;
 const shellCache = new Map();
 const patientCache = new Map();
 const episodeInflight = new Map();
@@ -47,7 +48,9 @@ async function requestJson(method, path, body) {
   if (requestInflight.has(key)) return requestInflight.get(key);
   const task = requestJsonUncached(method, path, body).then((result) => {
     // Do not retain oversized source arrays in this small response cache.
-    if (JSON.stringify(result).length < 1500000) writeCache(requestCache, key, result);
+    const recognized = (!path.startsWith('/clinical-notes/view/') || Array.isArray(dataOf(result)?.content))
+      && (path !== '/clinical-notes/list' || recognizedNoteIndex(result));
+    if (result?.success !== false && recognized && JSON.stringify(result).length < 1500000) writeCache(requestCache, key, result);
     return result;
   }).finally(() => requestInflight.delete(key));
   requestInflight.set(key, task);
@@ -94,6 +97,12 @@ function listOf(raw, key) {
   if (Array.isArray(raw?.data?.[key])) return raw.data[key];
   if (Array.isArray(raw?.[key]?.[key])) return raw[key][key];
   return [];
+}
+
+function recognizedNoteIndex(response) {
+  const total = response?.total_records ?? response?.data?.total_records;
+  return Array.isArray(response?.data) || Array.isArray(response?.notes) || Array.isArray(response?.data?.notes)
+    || Array.isArray(response?.notes?.notes) || total === 0 || total === '0';
 }
 
 function dateValue(value) {
@@ -384,22 +393,31 @@ function mapNote(note, detail, episode) {
     patientObjects: compactPatientObjects(detailData.patient_objects || {}),
     provenance: [noteProvenance(note, 'data.content')],
     needsVerification: true,
+    detailStatus: detail ? (flattenNoteContent(detailData.content).length ? 'loaded' : 'empty') : 'not-requested',
   };
 }
 
-async function fetchNotes(dfn, episode, detailLimit = DEFAULT_NOTE_DETAIL_LIMIT, existingIndex = null) {
-  const indexNotes = existingIndex || await fetchNoteIndex(dfn, episode);
-  const detailIndexes = noteDetailIndexes(indexNotes.length, detailLimit);
+async function fetchNotes(dfn, episode, detailLimit = DEFAULT_NOTE_DETAIL_LIMIT, existingIndex = null, onProgress = () => {}) {
+  const index = !existingIndex || (detailLimit === 'all' && !existingIndex.coverage.indexComplete)
+    ? await fetchNoteIndex(dfn, episode, detailLimit === 'all') : existingIndex;
+  const indexNotes = index.notes;
+  const detailIndexes = Array.from({ length: detailLimit === 'all' ? indexNotes.length : Math.min(indexNotes.length, detailLimit) }, (_, position) => position);
   const notes = [...indexNotes];
-  for (let index = 0; index < detailIndexes.length; index += 8) {
-    const batchIndexes = detailIndexes.slice(index, index + 8);
+  let attemptedDetails = 0;
+  onProgress({ stage: 'retrieving-notes', episodeId: episode.id, completed: 0, total: detailIndexes.length });
+  for (let offset = 0; offset < detailIndexes.length; offset += 4) {
+    const batchIndexes = detailIndexes.slice(offset, offset + 4);
     const batch = await Promise.all(batchIndexes.map(async (noteIndex) => {
       const note = indexNotes[noteIndex];
       try {
         const key = `${dfn}:${note.noteIen}`;
         let detail = readCache(noteDetailCache, key);
         if (!detail) {
-          if (!noteDetailInflight.has(key)) noteDetailInflight.set(key, requestJson('GET', `/clinical-notes/view/${encoded(note.noteIen)}`).then((result) => writeCache(noteDetailCache, key, result, 96)).finally(() => noteDetailInflight.delete(key)));
+          if (!noteDetailInflight.has(key)) noteDetailInflight.set(key, requestJson('GET', `/clinical-notes/view/${encoded(note.noteIen)}`).then((result) => {
+            if (result?.success === false) throw new SansysError('Sansys note-detail response reported failure.');
+            if (!Array.isArray(dataOf(result)?.content)) throw new SansysError('Sansys note-detail response did not contain a recognized content array.');
+            return writeCache(noteDetailCache, key, result, 512);
+          }).finally(() => noteDetailInflight.delete(key)));
           detail = await noteDetailInflight.get(key);
         }
         return { index: noteIndex, detail };
@@ -411,9 +429,21 @@ async function fetchNotes(dfn, episode, detailLimit = DEFAULT_NOTE_DETAIL_LIMIT,
     for (const result of batch) {
       const note = indexNotes[result.index];
       notes[result.index] = mapNote({ note_ien: note.noteIen, note_title: note.title, date_of_entry: note.dateOfEntry, status_name: note.status, author_name: note.author }, result.detail, episode);
+      if (!result.detail) notes[result.index].detailStatus = 'failed';
     }
+    attemptedDetails += batch.length;
+    onProgress({ stage: 'retrieving-notes', episodeId: episode.id, completed: attemptedDetails, total: detailIndexes.length });
   }
-  return notes;
+  return { notes, coverage: {
+    ...index.coverage,
+    detailLimit,
+    attemptedDetails,
+    loadedDetails: notes.filter((note) => note.detailStatus === 'loaded').length,
+    emptyDetails: notes.filter((note) => note.detailStatus === 'empty').length,
+    failedDetails: notes.filter((note) => note.detailStatus === 'failed').length,
+    failedNoteIds: notes.filter((note) => note.detailStatus === 'failed').map((note) => note.noteIen),
+    retrievalComplete: index.coverage.indexComplete && attemptedDetails === notes.length && !notes.some((note) => note.detailStatus === 'failed'),
+  } };
 }
 
 function extractBackgroundHistory(notes) {
@@ -446,17 +476,6 @@ function extractBackgroundHistory(notes) {
     }
   }
   return entries;
-}
-
-function noteDetailIndexes(total, limit) {
-  if (limit <= 0) return [];
-  if (limit === 1) return total ? [0] : [];
-  if (total <= limit) return Array.from({ length: total }, (_, index) => index);
-  const indexes = new Set([0, total - 1]);
-  for (let index = 0; indexes.size < limit; index += 1) {
-    indexes.add(Math.round(index * (total - 1) / (limit - 1)));
-  }
-  return [...indexes].sort((left, right) => left - right);
 }
 
 function factKey(type, item) {
@@ -635,14 +654,15 @@ export async function fetchEpisodePatient(dfn, requestedEpisodeId, options = {})
 async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
   dfn = clean(dfn);
   const includeNoteDetails = options.includeNoteDetails !== false;
-  const noteDetailLimit = Math.max(0, Math.min(48, Number.isFinite(Number(options.noteDetailLimit)) ? Number(options.noteDetailLimit) : DEFAULT_NOTE_DETAIL_LIMIT));
+  const noteDetailLimit = options.noteDetailLimit === 'all' ? 'all' : Math.max(0, Math.min(48, Number.isFinite(Number(options.noteDetailLimit)) ? Number(options.noteDetailLimit) : DEFAULT_NOTE_DETAIL_LIMIT));
   const cacheKey = `episode:${dfn}:${requestedEpisodeId}:${includeNoteDetails ? `details-${noteDetailLimit}` : 'index'}`;
   const cached = readCache(patientCache, cacheKey);
   if (cached) return structuredClone(cached);
   if (includeNoteDetails) {
     // Reuse normalized endpoint collections; enrichment fetches note details only.
     const base = await fetchEpisodePatient(dfn, requestedEpisodeId, { includeNoteDetails: false });
-    const notes = await fetchNotes(dfn, base.episode, noteDetailLimit, base.notes);
+    const enriched = await fetchNotes(dfn, base.episode, noteDetailLimit, { notes: base.notes, coverage: base.noteCoverage }, options.onProgress);
+    const { notes } = enriched;
     const facts = factsFromNotes(notes);
     const merged = {};
     for (const name of ['diagnoses', 'problems', 'complaints', 'medications', 'labOrders', 'radOrders', 'vitals']) merged[name] = mergeFacts(base[name] || [], facts[name] || [], name);
@@ -651,17 +671,18 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
       ...base, ...merged, notes,
       backgroundHistory: extractBackgroundHistory(notes),
       allergies: { ...base.allergies, items: mergeFacts(base.allergies.items, facts.allergies, 'allergies') },
-      noteCoverage: { ...base.noteCoverage, detailLimit: noteDetailLimit, loadedDetails: notes.filter((note) => note.content?.length).length },
+      noteCoverage: enriched.coverage,
       activeMedications: merged.medications.filter((item) => clean(item.status).toLowerCase() === 'active'),
       dischargeMedications: merged.medications.filter((item) => clean(item.status).toLowerCase() === 'active' && !/(infusion|injection|\binj\b|\biv\b|intraven|vial|ampoule|\bamp\b|dextrose|saline|chemotherapy|dressing)/i.test(`${item.medication} ${item.service} ${item.route}`)),
     };
-    return structuredClone(writeCache(patientCache, cacheKey, patient, 48));
+    const incomplete = patient.noteCoverage.failedDetails || (noteDetailLimit === 'all' && !patient.noteCoverage.retrievalComplete);
+    return structuredClone(incomplete ? patient : writeCache(patientCache, cacheKey, patient, 48));
   }
   const shell = await fetchPatientShell(dfn, requestedEpisodeId);
   const episode = shell.episodes.find((candidate) => candidate.id === requestedEpisodeId);
   if (!episode) throw new SansysError(`Episode ${requestedEpisodeId || '(empty)'} was not found for this patient.`, 404);
 
-  const [notes, labsRaw, radRaw, vitalsRaw, problemsRaw, diagnosisRaw, complaintsRaw, medicationsRaw] = await Promise.all([
+  const [noteIndex, labsRaw, radRaw, vitalsRaw, problemsRaw, diagnosisRaw, complaintsRaw, medicationsRaw] = await Promise.all([
     fetchNoteIndex(dfn, episode),
     requestJson('POST', '/lab/list', { dfn, status: '0', visit_id: episode.id, from_date: '', to_date: '' }),
     requestJson('POST', '/rad/cpoe-list', { dfn, status: '0', visit_id: episode.id, from_date: '', to_date: '' }),
@@ -671,6 +692,7 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
     requestJson('GET', `/chiefcomplaint/dash-list/${encoded(dfn)}?status=1&admissionIen=${encoded(episode.admissionIen)}`),
     requestJson('POST', `/med/list?dfn=${encoded(dfn)}`, { dfn, status: '0', schedule_type: '0', visit_id: episode.id, from_date: '', to_date: '' }),
   ]);
+  const notes = noteIndex.notes;
 
   const noteFacts = factsFromNotes(notes);
   const endpointDiagnoses = mapEndpointList(diagnosisRaw, 'diagnoses', '/diagnosis/dash/list', episode, mapDiagnosis, (item) => item.ien)
@@ -698,7 +720,7 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
     episodeId: episode.id,
     episode,
     notes,
-    noteCoverage: { returnedHeaders: notes.length, detailLimit: includeNoteDetails ? noteDetailLimit : 0, loadedDetails: notes.filter((note) => note.content?.length).length, headerLimit: MAX_NOTE_HEADERS, headersMayBeTruncated: notes.length >= MAX_NOTE_HEADERS },
+    noteCoverage: { ...noteIndex.coverage, detailLimit: 0, attemptedDetails: 0, loadedDetails: 0, emptyDetails: 0, failedDetails: 0, retrievalComplete: noteIndex.coverage.indexComplete && notes.length === 0 },
     backgroundHistory: extractBackgroundHistory(notes),
     diagnoses,
     problems,
@@ -725,15 +747,20 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
   return structuredClone(writeCache(patientCache, cacheKey, patient, 48));
 }
 
-async function fetchNoteIndex(dfn, episode) {
-  const cacheKey = `${dfn}:${episode.id}:${episode.dateFrom}:${episode.dateTo}`;
+async function fetchNoteIndex(dfn, episode, complete = false) {
+  const headerLimit = complete ? MAX_COMPLETE_NOTE_HEADERS : MAX_NOTE_HEADERS;
+  const cacheKey = `${dfn}:${episode.id}:${episode.dateFrom}:${episode.dateTo}:${complete}`;
   const cached = readCache(noteIndexCache, cacheKey);
   if (cached) return cached;
   const rawNotes = [];
   const seen = new Set();
   let fetchedCount = 0;
   let offset = 0;
-  while (rawNotes.length < MAX_NOTE_HEADERS && offset < 500) {
+  let reportedTotal = null;
+  let indexComplete = false;
+  let stopReason = 'header-limit';
+  let filteredOutHeaders = 0;
+  while (rawNotes.length < headerLimit && offset < MAX_COMPLETE_NOTE_HEADERS) {
     const response = await requestJson('POST', '/clinical-notes/list', {
       patient_dfn: dfn,
       duz: DUZ,
@@ -745,17 +772,34 @@ async function fetchNoteIndex(dfn, episode) {
       status_filter: '',
       visit_id: episode.id,
     });
+    if (response?.success === false) throw new SansysError('Sansys clinical-note index reported failure.');
+    if (!recognizedNoteIndex(response)) throw new SansysError('Sansys clinical-note index returned an unrecognized response, not a verified empty list.');
     const page = listOf(response, 'notes');
     fetchedCount += page.length;
     const unseen = page.filter((note) => { const key = asText(note.note_ien) || JSON.stringify(note); if (seen.has(key)) return false; seen.add(key); return true; });
-    if (page.length && !unseen.length) break;
-    rawNotes.push(...unseen.filter((note) => inEpisodeWindow(note.date_of_entry, episode)).slice(0, MAX_NOTE_HEADERS - rawNotes.length));
+    if (page.length && !unseen.length) { stopReason = 'repeated-page'; break; }
+    const inScope = unseen.filter((note) => inEpisodeWindow(note.date_of_entry, episode));
+    filteredOutHeaders += unseen.length - inScope.length;
+    const availableSlots = headerLimit - rawNotes.length;
+    rawNotes.push(...inScope.slice(0, availableSlots));
     const total = response?.total_records ?? dataOf(response)?.total_records;
-    if (!page.length || (total !== undefined && total !== null && fetchedCount >= Number(total))) break;
-    if ((total === undefined || total === null) && page.length < PAGE_SIZE) break;
+    if (total !== undefined && total !== null && Number.isFinite(Number(total))) reportedTotal = Number(total);
+    if (!page.length || (reportedTotal !== null && seen.size >= reportedTotal) || (reportedTotal === null && page.length < PAGE_SIZE)) {
+      const totalMatches = reportedTotal === null || seen.size >= reportedTotal;
+      indexComplete = inScope.length <= availableSlots && totalMatches;
+      stopReason = indexComplete ? 'exhausted' : !totalMatches ? 'total-mismatch' : 'header-limit';
+      break;
+    }
     offset += page.length;
   }
-  return writeCache(noteIndexCache, cacheKey, rawNotes.map((note) => mapNote(note, null, episode)));
+  const result = { notes: rawNotes.map((note) => mapNote(note, null, episode)), coverage: {
+    returnedHeaders: rawNotes.length, headerLimit, sourceReportedTotal: reportedTotal,
+    fetchedHeaderEntries: fetchedCount, filteredOutHeaders, indexComplete, stopReason,
+    headersMayBeTruncated: !indexComplete,
+    scope: 'Requested visit and fallback date window; visit-to-admission grouping is not verified.',
+    retrievedAt: new Date().toISOString(),
+  } };
+  return indexComplete ? writeCache(noteIndexCache, cacheKey, result) : result;
 }
 
 export async function checkSansysConnection() {

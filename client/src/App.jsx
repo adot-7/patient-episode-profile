@@ -10,9 +10,38 @@ import { episodeBrief, latestEpisodeId, latestEpisodeIds, compareEpisodes, episo
 const OVERVIEW = '__overview__';
 
 function GenerationSource({ state }) {
-  if (!state?.model) return null;
+  if (!state?.model) {
+    const progress = state?.progress;
+    const labels = { queued: 'Waiting to prepare evidence', 'discovering-visits': 'Loading source visits', 'loading-visits': 'Retrieving selected visits', 'retrieving-notes': 'Retrieving all available note bodies', 'extracting-note-evidence': 'Processing all note passages in batches', 'reducing-note-evidence': 'Combining source-linked evidence', synthesizing: 'Writing the clinical synthesis' };
+    return progress ? <p className="coverage-note" role="status">{labels[progress.stage] || 'Preparing summary'}{progress.episodeId ? ` · visit ${progress.episodeId}` : ''} · {progress.completed} / {progress.total}</p> : null;
+  }
   const label = ({ ollama: 'Local Ollama', gemini: 'Gemini', bharatcode: 'BharatCode', anthropic: 'Anthropic', recorded: 'Recorded source data' })[state.provider] || 'AI';
-  return <><p className="coverage-note">{state.provider === 'recorded' ? 'Prepared from' : 'Generated with'} {label} · {state.model} · {state.summaryMode === 'recorded-facts' ? 'dated source excerpts; not AI-generated' : state.summaryMode === 'evidence-selection' ? 'AI-selected dated source excerpts; no generated clinical claims' : 'bounded source data'} · draft for clinician review</p>{state.fallback && <p className="coverage-note" role="status">Gemini {state.fallback.reason}. Showing {state.provider === 'recorded' ? 'recorded source facts' : 'local recorded-evidence highlights'} instead.</p>}</>;
+  const notes = state.inputCoverage?.notes;
+  return <>
+    <p className="coverage-note">{state.provider === 'recorded' ? 'Prepared from' : 'Generated with'} {label} · {state.model} · {state.summaryMode === 'recorded-facts' ? 'dated source excerpts; not AI-generated' : state.summaryMode === 'evidence-selection' ? 'AI-selected dated source excerpts; no generated clinical claims' : 'source-linked synthesis'} · draft for clinician review</p>
+    {state.fallback && <p className="coverage-note" role="status">Gemini {state.fallback.reason}. Showing {state.provider === 'recorded' ? 'recorded source facts' : 'local recorded-evidence highlights'} instead.</p>}
+    {notes && <>
+      <p className="coverage-note">Retrieved {notes.uniqueFetchedBodies} distinct non-empty notes from {notes.retrievedHeaders} header entries; {notes.duplicateBodyInstances} repeated copies deduplicated. {notes.retrievalComplete ? 'All available in-scope headers and note details retrieved.' : 'Source retrieval is incomplete or unverified; this is a partial record.'}</p>
+      {notes.extractionComplete ? <p className="coverage-note">{notes.mode === 'full-text' ? 'Full fetched note text supplied to synthesis.' : `${notes.passagesSubmitted} / ${notes.totalPassages} passages passed through extraction; ${notes.extractionBatchesCompleted} / ${notes.extractionBatchesTotal} batches completed.`} {notes.includedUniqueBodies} notes represented in final evidence · {notes.includedUniqueBodyChars.toLocaleString()} / {notes.availableUniqueBodyChars.toLocaleString()} source characters. {notes.mode !== 'full-text' ? `${notes.truncatedUniqueBodies} notes represented by excerpts; ${notes.omittedUniqueBodies} notes not selected for final synthesis. ` : ''}Retrieval and passage processing do not guarantee clinical completeness.</p> : <p className="coverage-note" role="status">Evidence processing stopped after {notes.extractionBatchesCompleted} / {notes.extractionBatchesTotal} batches and {notes.passagesSubmitted} / {notes.totalPassages} passages. No complete AI narrative was generated; the displayed source highlights use a separate extractive fallback.</p>}
+      {notes.visits?.some((visit) => visit.failedDetails || !visit.indexComplete) && <details><summary>Inspect source retrieval gaps</summary><ul>{notes.visits.filter((visit) => visit.failedDetails || !visit.indexComplete).map((visit) => <li key={visit.episodeId}>Visit {visit.episodeId}: index {visit.indexComplete ? 'complete' : visit.stopReason || 'unverified'}; {visit.failedDetails || 0} failed note details. {visit.failedNoteIds?.join(', ')}</li>)}</ul></details>}
+    </>}
+    <NoteEvidence evidence={state.noteEvidence} />
+  </>;
+}
+
+function NoteEvidence({ evidence = [] }) {
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState('');
+  if (!evidence.length) return null;
+  const visible = evidence.filter((note) => `${note.evidenceId} ${note.noteIen} ${note.title} ${note.content || note.passages?.map((passage) => passage.text).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+  return <details className="note-evidence" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary>Inspect note evidence supplied to synthesis · {evidence.length} sources</summary>
+    {expanded && <><label>Find source ID or text <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label><p className="coverage-note">Exact supplied text. An excerpt can omit other parts of the note. Source visit associations do not establish one continuous admission.</p>{visible.map((note) => <details key={note.evidenceId} id={note.evidenceId}>
+      <summary>{note.evidenceId} · {note.title || 'Clinical note'} · {note.dateOfEntry || 'Date not recorded'} · source note {note.noteIen || 'ID not supplied'}</summary>
+      <p className="coverage-note">Visits: {note.sourceEpisodeIds.join(', ')} · {note.includedChars} / {note.sourceChars} source characters</p>
+      {note.content ? <pre className="source-note-text">{note.content}</pre> : note.passages?.map((passage) => <div key={passage.id}><small>Source characters {passage.start}–{passage.end}</small><pre className="source-note-text">{passage.text}</pre></div>)}
+    </details>)}</>}
+  </details>;
 }
 
 function displayName(patient) {
@@ -203,7 +232,7 @@ function PatientOverview({ shell, records, profile, failedRecords, onEpisode, lo
       <GenerationSource state={longitudinal} />
       {longitudinal.summary ? <AiSummary summary={longitudinal.summary} exclude={['monitoring considerations', 'recorded background']} records={timelineRecords} onEpisode={onEpisode} /> : <Empty>{synthesizing ? 'Connecting the clinical story across dated episode records…' : longitudinal.status === 'error' ? 'The longitudinal synthesis is unavailable. Dated source records remain available below.' : 'The AI longitudinal synthesis will appear after episode records finish loading.'}</Empty>}
       {longitudinal.coverage && <p className="coverage-note">Covered {longitudinal.coverage.summarizedEpisodes} of {longitudinal.coverage.requestedEpisodes} selected episodes. {longitudinal.coverage.failedEpisodes?.length > 0 ? `${longitudinal.coverage.failedEpisodes.length} episodes could not be loaded. ` : ''}{longitudinal.coverage.truncated ? 'Coverage is limited to the selected episodes (maximum 30 per synthesis). ' : ''}Note detail and prompt inputs are bounded; source records remain available below.</p>}
-      {longitudinal.coverage?.noteDetailLimitPerEpisode && <p className="coverage-note">Up to {longitudinal.coverage.noteDetailLimitPerEpisode} sampled note details per episode; up to 200 retrieved headers per visit. Source data can be incomplete.</p>}
+      {longitudinal.coverage?.noteDetailLimitPerEpisode === 'all' && <p className="coverage-note">Summary retrieval requests all available note details for each selected visit. Source failures, index limits and extraction gaps are reported above.</p>}
     </Card>
     <div className="overview-brief-grid">
       <Card title="Personal, social & family history" eyebrow="Recorded background">
@@ -320,13 +349,13 @@ function NotesCard({ notes, onLoadDetails, detailsLoading, detailsError }) {
   const visibleNotes = (notes || []).slice(0, 30);
   return <details className="note-index span-two">
     <summary>Source notes · {notes?.length || 0}</summary>
-    {onLoadDetails && <button className="text-link" type="button" disabled={detailsLoading} onClick={onLoadDetails}>{detailsLoading ? 'Loading note details…' : 'Load sampled note details (up to 8)'}</button>}
+    {onLoadDetails && <button className="text-link" type="button" disabled={detailsLoading} onClick={onLoadDetails}>{detailsLoading ? 'Loading note preview…' : 'Load source-note preview (first 8)'}</button>}
     {detailsError && <p className="error-banner" role="alert">{detailsError}</p>}
     {notes?.length ? <div className="note-timeline">{visibleNotes.map((note, index) => <details className="note-entry" key={`${note.noteIen}-${index}`}>
       <summary><span className="note-title"><strong>{note.title || 'Clinical note'}</strong><small>{note.author || 'Author not recorded'} · {note.dateOfEntry || 'Date not recorded'} · {note.status || 'Status not recorded'}</small></span></summary>
       {note.content?.length > 0 && <div className="note-body"><div className="note-content">{note.content.map((line, lineIndex) => <p key={lineIndex}>{line}</p>)}</div></div>}
     </details>)}</div> : <p className="empty-state">No notes were returned for this episode.</p>}
-    <p className="note-index-count">Showing {visibleNotes.length} of {notes?.length || 0} retrieved note headers (maximum 200). Note details are sampled on request; this is not a complete chart export.</p>
+    <p className="note-index-count">Showing {visibleNotes.length} of {notes?.length || 0} loaded note headers. This lightweight source preview is separate from the summary pipeline, which requests all available notes.</p>
   </details>;
 }
 
@@ -491,14 +520,19 @@ export default function App() {
       const isLongitudinal = job.kind === 'longitudinal';
       if (isLongitudinal) setLongitudinal({ status: 'loading' });
       else setAiSummaries((current) => ({ ...current, [job.episodeId]: { status: 'loading' } }));
+      const onProgress = (progress) => {
+        if (job.runId !== aiRunRef.current) return;
+        if (isLongitudinal) setLongitudinal((current) => ({ ...current, progress }));
+        else setAiSummaries((current) => ({ ...current, [job.episodeId]: { ...current[job.episodeId], progress } }));
+      };
       const request = isLongitudinal
-        ? generateLongitudinalSummary(job.dfn, job.episodeIds, controller.signal, job.regenerate)
-        : generateEpisodeSummary(job.dfn, job.episodeId, controller.signal, job.regenerate);
+        ? generateLongitudinalSummary(job.dfn, job.episodeIds, controller.signal, job.regenerate, onProgress)
+        : generateEpisodeSummary(job.dfn, job.episodeId, controller.signal, job.regenerate, onProgress);
       request
         .then((result) => {
           if (job.runId === aiRunRef.current) {
             if (isLongitudinal) setLongitudinal({ ...result, status: 'ready' });
-            else setAiSummaries((current) => ({ ...current, [job.episodeId]: { status: 'ready', summary: result.summary, model: result.model, provider: result.provider, summaryMode: result.summaryMode, fallback: result.fallback } }));
+            else setAiSummaries((current) => ({ ...current, [job.episodeId]: { ...result, status: 'ready' } }));
           }
         })
         .catch((summaryError) => {

@@ -253,3 +253,78 @@ test('Gemini keeps vital parameters out of investigation inputs and corrects a m
   assert.equal(calls, 2);
   assert.doesNotMatch(result.sections.find((section) => section.title === 'Investigations').items.join(' '), /BP|pulse/i);
 });
+
+test('Gemini processes every large-corpus passage and synthesizes only validated source-linked evidence', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  const source = { ...patient, notes: Array.from({ length: 40 }, (_, index) => ({
+    noteIen: `source-${index}`, title: 'Clinical note', dateOfEntry: '2026-11-02',
+    content: [index === 21 ? 'CEFTRIAXONE NOT ADMINISTERED; approval not given.' : 'Template field: Not entered. '.repeat(50)],
+  })) };
+  const submitted = new Set();
+  let maps = 0;
+  let syntheses = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.ok(String(url).includes('googleapis.com'));
+    const body = JSON.parse(options.body);
+    let content;
+    if (body.response_format.json_schema.name === 'note_evidence_selection') {
+      maps += 1;
+      const { passages } = JSON.parse(body.messages[1].content.split('\n\n').at(-1));
+      passages.forEach((passage) => submitted.add(passage.id));
+      content = { reviewedIds: passages.map((passage) => passage.id), selectedIds: passages.filter((passage) => passage.text.includes('NOT ADMINISTERED')).map((passage) => passage.id) };
+    } else {
+      syntheses += 1;
+      const payload = JSON.parse(body.messages[1].content.split('\n\n').at(-1));
+      assert.equal(payload.notes.length, 1);
+      assert.equal(payload.notes[0].noteIen, 'source-21');
+      assert.match(payload.notes[0].passages[0].text, /NOT ADMINISTERED/);
+      content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: title === 'Key Medications' ? `2026-11-02: CEFTRIAXONE NOT ADMINISTERED; approval not given. [${payload.notes[0].evidenceId}]` : 'Not recorded in supplied records.', item2: '' }])) };
+    }
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  const result = await generateEpisodeSummary(source);
+  assert.equal(submitted.size, 40);
+  assert.ok(maps > 1);
+  assert.equal(syntheses, 1);
+  assert.equal(result.inputCoverage.notes.extractionComplete, true);
+  assert.equal(result.inputCoverage.notes.passagesSubmitted, 40);
+  assert.match(result.summary, /NOT ADMINISTERED/);
+});
+
+test('an extraction outage returns incomplete source highlights without synthesizing a partial narrative', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  process.env.GEMINI_FACTS_FALLBACK = 'true';
+  let calls = 0;
+  globalThis.fetch = async (url, options) => {
+    calls += 1;
+    assert.ok(String(url).includes('googleapis.com'));
+    assert.equal(JSON.parse(options.body).response_format.json_schema.name, 'note_evidence_selection');
+    return { ok: false, status: 503 };
+  };
+  const result = await generateEpisodeSummary({ ...patient, notes: [{ noteIen: 'large-source', content: ['x'.repeat(60000)] }] });
+  assert.equal(calls, 1);
+  assert.equal(result.provider, 'recorded');
+  assert.equal(result.summaryMode, 'recorded-facts');
+  assert.equal(result.inputCoverage.notes.extractionComplete, false);
+  assert.equal(result.inputCoverage.notes.extractionBatchesCompleted, 0);
+  assert.match(result.fallback.reason, /processing did not complete/);
+});
+
+test('an invented note citation triggers bounded correction and only supplied IDs are accepted', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  let calls = 0;
+  globalThis.fetch = async (_url, options) => {
+    calls += 1;
+    const payload = JSON.parse(JSON.parse(options.body).messages[1].content.split('\n\n').find((part) => part.startsWith('{"episode"')));
+    const id = calls === 1 ? 'Ninvented' : payload.notes[0].evidenceId;
+    const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: title === 'Hospital Course' ? `Recorded source observation. [${id}]` : 'Not recorded in supplied records.', item2: '' }])) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  const result = await generateEpisodeSummary({ ...patient, notes: [{ noteIen: 'one', content: ['Recorded source observation.'] }] });
+  assert.equal(calls, 2);
+  assert.doesNotMatch(result.summary, /Ninvented/);
+  assert.ok(result.summary.includes(result.noteEvidence[0].evidenceId));
+});

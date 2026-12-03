@@ -125,13 +125,48 @@ The episode page's AI summary action calls `POST /api/patients/:dfn/episode-summ
 
 AI responses must contain all six expected sections. Anthropic requests use constrained JSON output with fixed short item slots. Truncated or malformed responses are rejected instead of being displayed as complete summaries. Provider billing failures are reported separately from authentication errors. Prompt serialization omits repetitive provenance metadata while retaining clinical facts and dates; full provenance remains in the source view.
 
-The patient overview generates a separate cross-episode synthesis through `POST /api/patients/:dfn/longitudinal-summary`. The server fetches the selected episode records itself, orders the evidence chronologically, and bounds the input (up to 30 episodes, with sampled note details). The overview displays the connected clinical story, dated timeline, investigation trends, medication course, and evidence-linked monitoring considerations. These considerations are not a validated predictive risk model; missing inputs and partial episode coverage remain visible.
+The patient overview generates a separate cross-episode synthesis through `POST /api/patients/:dfn/longitudinal-summary`. The server fetches the selected episode records itself, orders the evidence chronologically, and processes all available in-scope note details (up to 30 selected visits). The overview displays the connected clinical story, dated timeline, investigation trends, medication course, and evidence-linked monitoring considerations. These considerations are not a validated predictive risk model; missing inputs and partial episode coverage remain visible.
 
 The overview prioritizes the longitudinal summary. Its **Dated clinical timeline** uses compact event rows; selecting one opens a separate record-explorer panel with visit selection and Medications, Diagnoses and Investigations tabs. Medication context defaults to all available visit orders, with a separate Near event filter; a date-window match is not a diagnosis/treatment indication. Order start/stop dates and missing dates are visible. The sidebar preserves visit date **and time**, with IP/OP type and chronological briefs. Visits sharing the latest minute are explicitly tied; the upstream default selects one summary target among those ties, rather than ranking by numeric ID or visit type. The redundant overview episode-timeline card and latest-value Vital parameters table have been removed.
 
 Medication coverage distinguishes orders returned by Sansys from orders retained by the fallback date window and undated orders. Older visits can receive the same later-date rows from the upstream API; excluded rows are disclosed as a source gap, never silently assigned to an earlier episode. An empty outpatient response is not presented as proof of no medication history; the UI links to other visits that actually contain returned orders.
 
-Automatic AI requests are limited to the overview and the latest episode, run sequentially. Historical episode selection displays source facts without making an AI call; **Generate summary** opts into a historical summary. Initial episode requests retrieve normalized endpoint data and capped note headers, not expensive note detail fan-out. The overview samples up to four note details per episode; an episode AI request samples up to eight. Source-note details can be loaded on demand. Note indices are capped at 200 headers with bounded pagination and repeated-page detection, and coverage is disclosed. In-flight requests and normalized data are reused during enrichment.
+Automatic summary jobs are limited to the overview and the latest episode, run sequentially. Historical selection displays source facts; **Generate summary** starts that visit's summary. Initial source previews remain lightweight (up to 200 headers; an optional first-eight-body preview), but **summary jobs do not use that preview as their note corpus**. They exhaust the source index and request every in-scope note detail, with four concurrent detail requests per visit, shared source-request caches and in-flight deduplication. A 10,000-header/offset operational guard and repeated-page/total-mismatch detection prevent runaway upstream pagination; hitting a guard is explicitly incomplete coverage. Empty, failed and not-requested details are distinct. Failed detail retrieval is retried on the next summary request rather than cached as a successful empty note. Visit/date scope is still the existing fallback window; source visit associations do not prove admission/transfer grouping.
+
+### Complete-note evidence pipeline
+
+1. Deduplicate only identical source-note IDs, metadata and text, retaining all retrieval associations. Different IDs or conflicting versions remain separate.
+2. Include full fetched note text when its serialized evidence fits `NOTE_SYNTHESIS_CHARS` (default 48,000 characters). There is no per-note 2,500-character prefix cap or four/eight-note summary sample.
+3. For larger corpora, split **all text**, including note tails, into overlapping source-linked passages (up to 2,400 characters with 256-character overlap). Submit every passage in batches controlled by `NOTE_BATCH_CHARS` (default 24,000 serialized passage characters). The model selects IDs of clinically informative source passages; the server validates every selected ID and requires accounting for every supplied passage. It renders the exact original text, not model-written intermediate clinical claims.
+4. If selected evidence still exceeds the synthesis budget, repeat content-based evidence selection over those results until they fit. Coverage discloses reduction rounds, passages submitted, batches completed, final represented notes/characters and unselected notes. Passage submission/accounting does not prove semantic completeness or successful clinical review.
+5. Synthesize from that source-linked evidence plus normalized structured records. Prompt instructions require note-based claims to cite the supplied `[N…]` IDs; unknown note IDs are rejected. The UI exposes those IDs, original source-note IDs/dates, exact supplied passages and source character offsets. This is not universal claim-level entailment verification.
+
+These are configurable **batch/prompt budgets**, not a claim about the provider's maximum token context. Large charts require multiple extraction/reduction calls plus final synthesis; caching avoids repeating identical successful batches. Gemini's bounded correction and no-paid-fallback policy also apply to extraction. An interrupted extraction never becomes a complete narrative: with the hosted facts fallback enabled it yields explicitly labelled source highlights and incomplete processing coverage. Local Ollama mode remains separately labelled extractive selection, rather than this cloud narrative pipeline.
+
+This combines complete-corpus hierarchical summarization with patient/visit-scoped lexical retrieval. `GET /api/patients/:dfn/note-search` ranks passages with BM25 for source inspection; a whole-course summary is **not** made from just the top search hits. The index, jobs, text and evidence caches are in process memory, with no vector database or persisted clinical corpus. API/server restarts lose active jobs; completed job results expire after ten minutes. A clinician-reviewed reference set is still required to evaluate clinical omission/contradiction rates.
+
+`node test/liveNotePipeline.js` is an explicit live Gemini check using synthetic notes only. It forces batch extraction and checks that a medication non-administration statement outside the former sample positions survives with a valid source citation. It contacts the configured Gemini model, disables fallbacks, and fails clearly on provider outages; normal `npm test` remains offline. Canceling a browser summary request cancels its background job; an already-running source/provider request can finish, but cancellation stops later processing stages.
+
+### HTTPie: start a job, inspect progress, search sources
+
+With the profile server running at its default local address:
+
+```sh
+http POST http://localhost:3002/api/patients/081070175/episode-summary \
+  episodeId=1-19470351 async:=true
+
+# Substitute the jobId returned by the POST:
+http GET http://localhost:3002/api/summary-jobs/JOB_ID
+
+http GET http://localhost:3002/api/patients/081070175/note-search \
+  episodeId==1-19470351 q=='approval administered'
+
+# Inspect all retrieved source bodies without an AI call:
+http GET http://localhost:3002/api/patients/081070175 \
+  episodeId==1-19470351 includeNoteDetails==true noteDetailLimit==all
+```
+
+The browser starts jobs with `async: true`, receives HTTP 202, and polls the job endpoint for retrieval/extraction/synthesis progress. Omitting `async` retains the synchronous summary response for compatible API clients; large summaries should use background jobs. A job response's `inputCoverage.notes` distinguishes source retrieval completeness from extraction completion and final synthesis evidence selection. Source-search/all-body requests can be slow on a cold cache and do not call a model.
 
 Episode pages retain the separate **Vital parameters** block, one parameter per row with its timestamp. Overview vital-sign graphs remain. Dense graphs deduplicate identical dated readings returned by overlapping visits, split units, and render a time-bucket envelope of at most 200 original points that retains minima/maxima and first/last observations. No outlier or zero is silently discarded, no mean is substituted. Date-range controls, keyboard/pointer inspection of the full series, and a paginated raw-reading table are available. Lines do not bridge gaps over seven days. Laboratory/imaging investigations continue to exclude vital measurements and recognised vital-measurement orders.
 
