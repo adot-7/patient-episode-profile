@@ -72,7 +72,7 @@ function checksFor(result, patients, scope) {
     }
   }
   if (scope === 'longitudinal') {
-    const timeline = sections.find((item) => item.title === 'Dated clinical timeline')?.items || [];
+    const timeline = sections.find((item) => item.title === 'Diagnoses by episode')?.items || [];
     const dates = timeline.map((item) => item.match(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?/)?.[0]).filter(Boolean);
     add('timeline_chronological', dates.every((date, index) => index === 0 || date >= dates[index - 1]));
     const starts = patients.map((patient) => patient.episode.startDate).filter(Boolean).sort();

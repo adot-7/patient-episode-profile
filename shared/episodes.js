@@ -32,3 +32,15 @@ export function latestEpisodeId(episodes, preferredId = '') {
   // A source default chooses the summary target among tied timestamps, not a later visit.
   return ids.includes(preferredId) ? preferredId : ids.slice().sort()[0] || '';
 }
+
+export function episodeNumbers(episodes) {
+  return new Map([...(episodes || [])]
+    .sort((left, right) => {
+      const leftKey = episodeSortKey(left);
+      const rightKey = episodeSortKey(right);
+      if (!leftKey && rightKey) return 1;
+      if (leftKey && !rightKey) return -1;
+      return leftKey.localeCompare(rightKey) || clean(left?.id).localeCompare(clean(right?.id));
+    })
+    .map((episode, index) => [episode.id, index + 1]));
+}

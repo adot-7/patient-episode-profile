@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { episodeBrief, latestEpisodeId, latestEpisodeIds, compareEpisodes, episodeStartDateTime, timelineContext, mergeTimelineEvidence } from '../client/src/timelineData.js';
+import { episodeBrief, episodeNumbers, latestEpisodeId, latestEpisodeIds, compareEpisodes, episodeStartDateTime, timelineContext, mergeTimelineEvidence } from '../client/src/timelineData.js';
 import { prepareVitalSeries, envelopeSample, nearestPointIndex } from '../client/src/chartData.js';
 import { buildPatientProfile } from '../client/src/profileData.js';
 
@@ -10,7 +10,17 @@ test('latest episode selection uses recorded chronology and never promotes unmar
   assert.equal(episodeBrief({ diagnoses: [{ diagnosis: 'Primary source diagnosis', isPrimary: true }] }).primary, 'Primary source diagnosis');
 });
 
-test('large-patient visit ordering uses time, exposes simultaneous IP/OP visits, and never ranks by numeric ID', () => {
+test('friendly episode numbers are stable chronological ordinals and do not display source visit IDs', () => {
+  const visits = [{ id: 'source-undated' }, { id: 'source-latest', startDate: '2026-03-01' }, { id: 'source-old', startDate: '2025-01-01' }, { id: 'source-middle', startDate: '2026-01-01' }];
+  const numbers = episodeNumbers(visits);
+  assert.equal(numbers.get('source-old'), 1);
+  assert.equal(numbers.get('source-middle'), 2);
+  assert.equal(numbers.get('source-latest'), 3);
+  assert.equal(numbers.get('source-undated'), 4, 'Unknown chronology sorts after dated visits rather than being called earliest');
+  assert.equal(numbers.size, 4);
+});
+
+test('large-patient visit ordering and friendly episode numbers use time, expose ties, and never rank by numeric ID', () => {
   const visits = [
     { id: '1-19469839', startDate: '2026-06-22', label: '22 JUN, 2026 14:37 - GROUND FLOOR' },
     { id: '2-19969839', startDate: '2026-06-22', label: '22 JUN, 2026 14:37' },
@@ -24,6 +34,10 @@ test('large-patient visit ordering uses time, exposes simultaneous IP/OP visits,
   assert.equal(latestEpisodeId(visits, '1-19469839'), '1-19470351');
   assert.equal(latestEpisodeId(visits, '2-19970352'), '2-19970352');
   assert.equal(latestEpisodeIds(visits).includes('2-19969839'), false);
+  const numbers = episodeNumbers(visits);
+  assert.equal(numbers.get('1-19469839'), 1);
+  assert.equal(numbers.get('1-19470351'), 3);
+  assert.equal(numbers.get('2-19970352'), 5);
 });
 
 test('interactive timeline retains medication starts/stops without asserting diagnosis causality or pulling another episode', () => {

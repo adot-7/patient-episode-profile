@@ -18,7 +18,7 @@ test('source checks distinguish an ambiguous active label from inactive hyperten
 
 test('source checks reject onset/status confusion, wrong drug dates, and wrong order statuses', () => {
   assert.ok(issues('Monitoring considerations', 'Coronary artery disease active since 2026-09-28.').length > 0);
-  assert.ok(issues('Dated clinical timeline', '2026-11-02: AMARYL PENDING order.').length > 0);
+  assert.ok(issues('Diagnoses by episode', '2026-11-02: AMARYL PENDING order.').length > 0);
   assert.ok(issues('Key Medications', '2026-11-03: AMARYL ACTIVE.').length > 0);
   assert.deepEqual(issues('Key Medications', '2026-11-03 16:12: AMARYL 1MG TAB, PENDING order.'), []);
   assert.deepEqual(issues('Key Medications', 'AMARYL 1MG TAB: start 03 NOV 2026 16:12, PENDING.'), []);
@@ -34,15 +34,15 @@ test('sodium laboratory mentions do not borrow sodium chloride medication dates'
 
 test('an episode ID containing a generic fixture word is not mistaken for a medication reference', () => {
   const fixture = { episode: { id: 'FIXTURE-2', startDate: '2026-07-03' }, medications: [{ medication: 'Fixture medicine', startDate: '2026-07-01', status: 'PENDING' }] };
-  assert.deepEqual(sourceClaimIssues([{ title: 'Dated clinical timeline', items: ['2026-07-03 · episode FIXTURE-2: outpatient episode recorded.'] }], [fixture]), []);
+  assert.deepEqual(sourceClaimIssues([{ title: 'Diagnoses by episode', items: ['2026-07-03 · episode FIXTURE-2: outpatient episode recorded.'] }], [fixture]), []);
 });
 
 test('source checks reject invented primary diagnoses, lab values, BP values and scope-boundary events', () => {
   assert.ok(issues('Diagnoses and Problems', 'Primary diagnosis: hypertension.').length > 0);
   assert.ok(issues('Investigations', 'Platelets: 120000 /uL.').length > 0);
   assert.ok(issues('Condition and investigation trends', 'Blood pressure 110/80 mmHg.').length > 0);
-  assert.ok(issues('Dated clinical timeline', '2026-11-04: Episode ended.').length > 0);
-  assert.deepEqual(issues('Dated clinical timeline', '2026-11-02: Outpatient episode recorded.'), []);
+  assert.ok(issues('Diagnoses by episode', '2026-11-04: Episode ended.').length > 0);
+  assert.deepEqual(issues('Diagnoses by episode', '2026-11-02: Outpatient episode recorded.'), []);
 });
 
 test('availability metadata provides computed BP limits and keeps primary-diagnosis absence explicit', () => {

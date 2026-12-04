@@ -122,8 +122,10 @@ export function buildPatientProfile(episodeRecords) {
       const label = clean(allergy.allergy);
       if (!label) continue;
       const key = keyOf(label, allergy.reaction, allergy.symptoms);
-      const item = allergies.get(key) || { ...allergy, episodes: [], provenance: [] };
+      const item = allergies.get(key) || { ...allergy, episodes: [], records: [], provenance: [] };
       if (episodeId && !item.episodes.includes(episodeId)) item.episodes.push(episodeId);
+      const allergyRecord = { episodeId, date: clean(allergy.date) };
+      if (!item.records.some((record) => record.episodeId === allergyRecord.episodeId && record.date === allergyRecord.date)) item.records.push(allergyRecord);
       item.provenance.push(...provenanceFor(allergy));
       allergies.set(key, item);
     }
@@ -180,7 +182,15 @@ export function buildPatientProfile(episodeRecords) {
       stops: sortedUnique(item.stops).sort(compareDateValues),
       episodes: item.episodes.sort((a, b) => String(a.date).localeCompare(String(b.date))),
     })).sort((a, b) => a.name.localeCompare(b.name)),
-    allergies: [...allergies.values()],
+    allergies: [...allergies.values()].map((item) => ({
+      ...item,
+      records: item.records.sort((left, right) => compareDateValues(left.date, right.date)),
+      episodes: [...item.episodes].sort((left, right) => {
+        const leftDate = item.records.find((record) => record.episodeId === left)?.date || '';
+        const rightDate = item.records.find((record) => record.episodeId === right)?.date || '';
+        return compareDateValues(leftDate, rightDate);
+      }),
+    })),
     vitalReadings: [...new Map(vitalReadings.map((reading) => [keyOf(reading.name, dateSortValue(reading.dateTime) ?? reading.dateTime, reading.value, reading.unit), reading])).values()].sort((a, b) => compareDateValues(a.dateTime, b.dateTime)),
     labReadings: [...new Map(labReadings.map((reading) => [keyOf(reading.episodeId, reading.name, reading.dateTime, reading.value, reading.unit), reading])).values()].sort((a, b) => compareDateValues(a.dateTime, b.dateTime)),
   };

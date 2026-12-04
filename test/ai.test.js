@@ -16,7 +16,7 @@ delete process.env.ANTHROPIC_API_KEY;
 const { generateEpisodeSummary, generateLongitudinalSummary, formatStructuredSummary } = await import('../server/ai.js');
 const originalFetch = globalThis.fetch;
 const episodeHeadings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
-const longitudinalHeadings = ['Overall clinical story', 'Dated clinical timeline', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
+const longitudinalHeadings = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
 function structuredResponse(headings, firstText) {
   return JSON.stringify({ sections: headings.map((title, index) => ({ title, items: [index === 0 ? firstText : 'Not recorded in supplied records.'] })) });
 }
@@ -110,7 +110,7 @@ test('falls back to Anthropic Haiku when BharatCode fails', async () => {
   assert.match(result.summary, /^Presentation\n- Anthropic fallback facts\./);
 });
 
-test('longitudinal AI uses chronological source evidence and limits monitoring to supported considerations', async () => {
+test('longitudinal AI groups diagnoses and maintains chronology without a redundant event timeline', async () => {
   const previousLimit = process.env.NOTE_SYNTHESIS_CHARS;
   process.env.NOTE_SYNTHESIS_CHARS = '12000';
   globalThis.fetch = async (_url, options) => {
@@ -118,10 +118,10 @@ test('longitudinal AI uses chronological source evidence and limits monitoring t
     const prompt = body.messages[1].content;
     const extracted = extractionResponse(prompt);
     if (extracted) return extracted;
-    assert.equal(body.max_tokens, 2400);
+    assert.equal(body.max_tokens, 3600);
     assert.ok(prompt.indexOf('earlier-episode') < prompt.indexOf('later-episode'));
     assert.match(prompt, /do not predict|Do not predict/);
-    assert.match(prompt, /not a count\/list/);
+    assert.match(prompt, /Do not reduce the story to only the first and latest/);
     assert.match(prompt, /Former smoker/);
     assert.match(prompt, /Platelets/);
     assert.match(prompt, /No lab values|no lab values/i);
@@ -149,7 +149,7 @@ test('both provider failures produce an actionable error without a fabricated su
 
 test('structured summaries reject missing final sections and sort dated timeline items', () => {
   const parsed = JSON.parse(structuredResponse(longitudinalHeadings, 'Recorded story.'));
-  parsed.sections[1].items = ['2026-11-02: Later recorded episode.', '2026-03-23: Earlier recorded episode.'];
+  parsed.sections[1].items = ['2026-11-02: Later diagnosis recorded.', '2026-03-23: Earlier diagnosis recorded.'];
   const result = formatStructuredSummary(JSON.stringify(parsed), longitudinalHeadings);
   assert.match(result.sections[1].items[0], /^2026-03-23/);
   assert.equal(result.sections.at(-1).title, 'Monitoring considerations');

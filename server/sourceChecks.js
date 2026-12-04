@@ -104,7 +104,7 @@ export function sourceClaimIssues(sections, patients) {
         if (dates.length && compactItem.includes(remark) && !dates.some((date) => recordedDates.has(date))) issues.push('A complaint remark is assigned to the wrong date; keep each dated complaint and its own remark together.');
       }
       if (!notesPresent && dates.length && /\b(?:active|inactive|removed)\b/i.test(item) && /problem status (?:noted|recorded)|status (?:noted|recorded) on/i.test(item) && !/\bonset\b/i.test(item)) issues.push('The problem date is an onset date, not the date that a status was noted. Label the date as onset.');
-      if (section.title === 'Dated clinical timeline' && dates.length && !eventDates.has(dates[0])) issues.push(`Timeline date ${dates[0]} has no supplied source event; scope-window boundaries are not clinical events.`);
+      if (section.title === 'Diagnoses by episode' && dates.length && !eventDates.has(dates[0])) issues.push(`Dated diagnosis ${dates[0]} has no supplied source event; scope-window boundaries are not clinical events.`);
       const mentionedOrders = [...orders].filter(([key]) => key.length >= 4 && new RegExp(`\\b${escape(key)}\\b`, 'i').test(item));
       for (const [key, records] of orders) {
         if (key.length < 4 || !new RegExp(`\\b${escape(key)}\\b`, 'i').test(item)) continue;

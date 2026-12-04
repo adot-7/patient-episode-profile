@@ -2,26 +2,28 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildLocalEvidence } from '../server/localEvidence.js';
 
-const headings = ['Overall clinical story', 'Dated clinical timeline', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
+const headings = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
 
 function output(schema) {
   return { sections: Object.fromEntries(Object.entries(schema.properties.sections.properties).map(([title, section]) => [title, Object.fromEntries(Object.keys(section.properties).map((slot) => [slot, '']))])) };
 }
 
-test('local timeline and medication course retain both ends of episode history even when the model chooses only older facts', () => {
+test('local story and medication course retain both ends of visit history without putting medications under diagnoses', () => {
   const packet = buildLocalEvidence([
     { episodeId: 'old', episode: { id: 'old', startDate: '2026-03-23' }, complaints: [{ name: 'Fever', date: '2026-03-25' }], medications: [{ medication: 'Old medicine', startDate: '2026-03-25', status: 'DISCONTINUED' }] },
     { episodeId: 'new', episode: { id: 'new', startDate: '2026-11-02' }, medications: [{ medication: 'New medicine', startDate: '2026-11-03', status: 'PENDING' }] },
   ], headings);
   const response = output(packet.schema);
-  for (const title of ['Overall clinical story', 'Dated clinical timeline', 'Medication course']) response.sections[title].item1 = packet.schema.properties.sections.properties[title].properties.item1.enum.find(Boolean);
+  for (const title of ['Overall clinical story', 'Diagnoses by episode', 'Medication course']) response.sections[title].item1 = packet.schema.properties.sections.properties[title].properties.item1.enum.find(Boolean);
   const result = packet.render(JSON.stringify(response));
-  for (const title of ['Overall clinical story', 'Dated clinical timeline', 'Medication course']) {
+  for (const title of ['Overall clinical story', 'Medication course']) {
     const items = result.sections.find((section) => section.title === title).items;
-    assert.ok(items.some((item) => item.includes('episode old:')));
-    assert.ok(items.some((item) => item.includes('episode new:')));
+    assert.ok(items.some((item) => item.includes('Episode 1:')));
+    assert.ok(items.some((item) => item.includes('Episode 2:')));
+    assert.doesNotMatch(items.join(' '), /episode old|episode new/);
   }
-  assert.match(result.sections.find((section) => section.title === 'Dated clinical timeline').items.at(-1), /^2026-11-03/);
+  assert.doesNotMatch(result.sections.find((section) => section.title === 'Diagnoses by episode').items.join(' '), /New medicine/);
+  assert.match(result.sections.find((section) => section.title === 'Medication course').items.at(-1), /2026-11-03.*New medicine/);
 });
 
 test('local evidence omits placeholder highlights and coalesces identical same-day complaint text without changing the source records', () => {

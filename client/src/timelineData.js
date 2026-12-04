@@ -2,7 +2,7 @@ import { isVitalMeasurementOrder } from '../../shared/vitals.js';
 
 const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 export { episodeBrief } from '../../shared/episodeBrief.js';
-export { latestEpisodeId, latestEpisodeIds, compareEpisodes, episodeStartDateTime } from '../../shared/episodes.js';
+export { latestEpisodeId, latestEpisodeIds, compareEpisodes, episodeStartDateTime, episodeNumbers } from '../../shared/episodes.js';
 export const eventTime = (value) => {
   const time = Date.parse(clean(value).replace(/\s*@\s*/, ' ').replace(/,/g, ''));
   return Number.isFinite(time) ? time : null;

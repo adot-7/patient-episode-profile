@@ -1,5 +1,5 @@
 import { isVitalMeasurementOrder, recordedVitals } from '../shared/vitals.js';
-import { episodeStartDateTime } from '../shared/episodes.js';
+import { compareEpisodes, episodeStartDateTime } from '../shared/episodes.js';
 
 const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 
@@ -20,6 +20,17 @@ function evenly(items, limit) {
   return Array.from({ length: limit }, (_, index) => items[Math.round(index * (items.length - 1) / (limit - 1))]);
 }
 
+function selectionSlots(title) {
+  return ({
+    'Overall clinical story': 8,
+    'Diagnoses by episode': 12,
+    'Condition and investigation trends': 8,
+    'Medication course': 10,
+    'Recorded background': 6,
+    'Monitoring considerations': 6,
+  })[title] || 2;
+}
+
 // A small local model ranks recorded evidence. It is never allowed to invent prose,
 // replace dates/values, or convert a background problem into a presenting complaint.
 export function buildLocalEvidence(patients, headings) {
@@ -28,10 +39,13 @@ export function buildLocalEvidence(patients, headings) {
   const evidence = new Map();
   const duplicateIds = new Map();
   const episodeAnchors = [];
+  const episodeNumbers = new Map([...patients]
+    .sort((left, right) => compareEpisodes(left.episode || {}, right.episode || {}) || String(left.episodeId || left.episode?.id).localeCompare(String(right.episodeId || right.episode?.id)))
+    .map((patient, index) => [patient.episodeId || patient.episode?.id, index + 1]));
   const labSeries = new Map();
   const trendIds = [];
   const main = longitudinal ? 'Overall clinical story' : 'Presentation';
-  const course = longitudinal ? 'Dated clinical timeline' : 'Hospital Course';
+  const course = longitudinal ? 'Diagnoses by episode' : 'Hospital Course';
   const diagnoses = longitudinal ? 'Condition and investigation trends' : 'Diagnoses and Problems';
   const medications = longitudinal ? 'Medication course' : 'Key Medications';
   const investigations = longitudinal ? diagnoses : 'Investigations';
@@ -40,7 +54,7 @@ export function buildLocalEvidence(patients, headings) {
   function add(patient, date, text, targets, kind = '') {
     const timestamp = dated(date);
     const episodeId = patient.episodeId || patient.episode?.id || 'not recorded';
-    const prefix = `${timestamp || 'Date not recorded'} · episode ${episodeId}: `;
+    const prefix = `${timestamp || 'Date not recorded'} · Episode ${episodeNumbers.get(episodeId) || '?'}: `;
     const full = prefix + clean(text);
     const rendered = full.length > 340 ? `${full.slice(0, 320).replace(/\s+\S*$/, '')}… [source excerpt]` : full;
     const key = `${episodeId}|${timestamp.slice(0, 10)}|${clean(text).toLowerCase()}`;
@@ -53,12 +67,12 @@ export function buildLocalEvidence(patients, headings) {
 
   for (const patient of patients) {
     const episode = patient.episode || {};
-    const anchor = add(patient, episodeStartDateTime(episode) || episode.startDate, `${episode.visitType || 'Recorded'} episode recorded${episode.label ? ` · ${episode.label}` : ''}.`, longitudinal ? [main, course] : [], 'episode');
+    const anchor = add(patient, episodeStartDateTime(episode) || episode.startDate, `${episode.visitType || 'Recorded'} visit recorded${episode.label ? ` · ${episode.label}` : ''}.`, longitudinal ? [main] : [], 'episode');
     episodeAnchors.push(anchor);
     for (const item of evenly(patient.complaints || [], 10)) {
       // Keep placeholder/test entries in the source record, but not as clinical highlights.
       if (/^(test|testing|good one|dummy|asdf|not entered|n\/?a)$/i.test(clean(item.name))) continue;
-      add(patient, item.date, `Recorded complaint: ${item.name}${item.remark ? ` · ${item.remark}` : ''}`, [main, course]);
+      add(patient, item.date, `Recorded complaint: ${item.name}${item.remark ? ` · ${item.remark}` : ''}`, longitudinal ? [main] : [main, course]);
     }
     for (const item of (patient.diagnoses || []).slice(0, 12)) {
       add(patient, item.dateEntered, `${item.isPrimary ? 'Primary diagnosis' : 'Diagnosis'} recorded: ${item.diagnosis}`, [main, diagnoses, course], 'diagnosis');
@@ -69,12 +83,12 @@ export function buildLocalEvidence(patients, headings) {
       if (/^active$/i.test(item.status || '')) add(patient, item.dateOnset, `For clinician review: ${fact}. Current state requires confirmation.`, [monitoring]);
     }
     for (const item of evenly(patient.medications || [], 12)) {
-      add(patient, item.startDate, `Medication order: ${item.medication} · ${item.schedule || 'schedule not supplied'} · ${item.status || 'status not supplied'}${item.stopDate ? ` · stop date ${item.stopDate}` : ''}. Administration not established.`, [medications, course], 'medication');
+      add(patient, item.startDate, `Medication order: ${item.medication} · ${item.schedule || 'schedule not supplied'} · ${item.status || 'status not supplied'}${item.stopDate ? ` · stop date ${item.stopDate}` : ''}. Administration not established.`, longitudinal ? [medications] : [medications, course], 'medication');
     }
     const labs = (patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order)).sort((left, right) => Number(Boolean(right.results?.length)) - Number(Boolean(left.results?.length)));
     for (const order of labs.slice(0, 12)) {
       if (!order.results?.length) {
-        add(patient, order.orderDateTime, `Laboratory order: ${order.name} · ${order.status || 'status not supplied'} · result values not supplied.`, [investigations, course]);
+          add(patient, order.orderDateTime, `Laboratory order: ${order.name} · ${order.status || 'status not supplied'} · result values not supplied.`, longitudinal ? [investigations] : [investigations, course]);
       }
       for (const result of (order.results || []).slice(0, 12)) {
         const key = `${clean(result.name || order.name).toLowerCase()}|${clean(result.unit)}`;
@@ -82,18 +96,18 @@ export function buildLocalEvidence(patients, headings) {
           if (!labSeries.has(key)) labSeries.set(key, []);
           labSeries.get(key).push({ patient, result, name: result.name || order.name, timestamp: dated(result.dateTime) });
         }
-        add(patient, result.dateTime, `Laboratory result: ${result.name || order.name} ${result.value}${result.unit ? ` ${result.unit}` : ''}${result.referenceRange ? ` · reference ${result.referenceRange}` : ''}${result.flag ? ` · flag ${result.flag}` : ''}`, [investigations, main, course]);
+        add(patient, result.dateTime, `Laboratory result: ${result.name || order.name} ${result.value}${result.unit ? ` ${result.unit}` : ''}${result.referenceRange ? ` · reference ${result.referenceRange}` : ''}${result.flag ? ` · flag ${result.flag}` : ''}`, longitudinal ? [investigations, main] : [investigations, main, course]);
         if (result.flag) add(patient, result.dateTime, `For clinician review: recorded ${result.name || order.name} ${result.value} ${result.unit || ''} · source flag ${result.flag}. This is a historical result.`, [monitoring]);
       }
     }
     for (const item of evenly(recordedVitals(patient), 10)) {
       for (const measurement of item.measurements || []) {
-        if (clean(measurement.value)) add(patient, item.dateTime, `Recorded vital parameter: ${measurement.name}: ${measurement.value}${measurement.unit ? ` ${measurement.unit}` : ''}`, [course], 'vital');
+        if (clean(measurement.value) && !longitudinal) add(patient, item.dateTime, `Recorded vital parameter: ${measurement.name}: ${measurement.value}${measurement.unit ? ` ${measurement.unit}` : ''}`, [course], 'vital');
       }
     }
     for (const note of (patient.notes || [])) {
       for (const line of (note.content || []).filter((line) => /^(assessment|progress|course|plan|treatment|discharge|follow[- ]?up|history of present illness|chief complaint)\s*:/i.test(line)).slice(0, 3)) {
-        const targets = [course];
+        const targets = longitudinal ? [main] : [course];
         if (/^(history of present illness|chief complaint)/i.test(line)) targets.push(main);
         if (/^(plan|follow[- ]?up)/i.test(line)) targets.push(monitoring);
         add(patient, note.dateOfEntry, `${note.title || 'Clinical note'} · ${line}`, targets);
@@ -114,13 +128,13 @@ export function buildLocalEvidence(patients, headings) {
   }
 
   for (const title of headings) {
-    if (title === 'Dated clinical timeline') options[title] = options[title].filter((id) => evidence.get(id).timestamp);
-    options[title] = evenly(options[title], title === 'Dated clinical timeline' ? 40 : 24);
+    if (title === 'Diagnoses by episode') options[title] = options[title].filter((id) => evidence.get(id).timestamp);
+    options[title] = evenly(options[title], title === 'Diagnoses by episode' ? 40 : 24);
   }
   while ([...new Set(Object.values(options).flat())].reduce((size, id) => size + evidence.get(id).text.length, 0) > 24000) {
     for (const title of headings) options[title] = evenly(options[title], Math.max(2, Math.floor(options[title].length * 0.75)));
   }
-  if (longitudinal) for (const title of [main, course]) for (const id of evenly(episodeAnchors, 2)) {
+  if (longitudinal) for (const title of [main]) for (const id of evenly(episodeAnchors, 2)) {
     if (evidence.get(id).timestamp && !options[title].includes(id)) options[title].push(id);
   }
   for (const id of trendIds.slice(0, 2)) if (!options[diagnoses].includes(id)) options[diagnoses].push(id);
@@ -131,7 +145,7 @@ export function buildLocalEvidence(patients, headings) {
       sections: {
         type: 'object',
         properties: Object.fromEntries(headings.map((title) => {
-          const count = title === 'Dated clinical timeline' ? 6 : title === 'Monitoring considerations' ? 3 : 2;
+          const count = selectionSlots(title);
           const slots = Array.from({ length: count }, (_, index) => `item${index + 1}`);
           return [title, {
             type: 'object',
@@ -151,7 +165,7 @@ export function buildLocalEvidence(patients, headings) {
     'Select the most informative recorded evidence for a clinician reviewing this patient. Return only evidence IDs, never clinical statements.',
     'Do not write a reason for presentation, a diagnosis, a date, an outcome or treatment advice. All text is rendered directly from verified source evidence after selection.',
     'Return {"sections":{<each required section>:{"item1":"F<number>","item2":""}}}. Use empty strings for unused slots or sections without evidence. Only use IDs allowed for that section. Do not repeat an ID within a section.',
-    'Prioritize presentation, primary diagnoses, results, changes and records spanning different dates/episodes. Include earlier and later events in the timeline.',
+    'Prioritize presentation, diagnoses grouped by visit, results/trends and medication orders. Preserve earlier and later evidence; do not invent visit-to-admission groupings.',
     `Allowed evidence IDs by section: ${JSON.stringify(options)}`,
     `Recorded evidence: ${JSON.stringify(Object.fromEntries([...evidence].filter(([id]) => used.has(id)).map(([id, item]) => [id, item.text])))}`,
   ].join('\n\n');
@@ -164,7 +178,7 @@ export function buildLocalEvidence(patients, headings) {
     const sections = headings.map((title) => {
       const slots = raw[title];
       const selections = slots && typeof slots === 'object' ? Object.values(slots) : null;
-      const count = title === 'Dated clinical timeline' ? 6 : title === 'Monitoring considerations' ? 3 : 2;
+      const count = selectionSlots(title);
       if (!selections || selections.length > count || selections.some((id) => typeof id !== 'string' || (id !== '' && !options[title].includes(id)))) throw Object.assign(new Error('Local AI selected unsupported evidence; no clinical claims were accepted.'), { status: 502 });
       const ids = [...new Set(selections.filter(Boolean))];
       if (!ids.length && options[title].length) ids.push(options[title][0]);

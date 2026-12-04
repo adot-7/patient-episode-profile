@@ -1,7 +1,7 @@
 import React from 'react';
 import { labSeries, shortDate, chartPositions, chartLabelIndices } from './profileData.js';
 
-export default function LabTrendChart({ readings, testName }) {
+export default function LabTrendChart({ readings, testName, episodeNumbers = new Map() }) {
   const points = labSeries(readings, testName);
   if (!points.length) return null;
   const width = 520;
@@ -38,7 +38,7 @@ export default function LabTrendChart({ readings, testName }) {
       {points.length > 1 && <polyline points={line} className="lab-chart-line" />}
       {points.map((point, index) => <g key={`${point.dateTime}-${point.episodeId}-${index}`}>
         <circle cx={x(index)} cy={y(point.value)} r="4" className="lab-chart-point">
-          <title>{`${point.displayValue}${point.unit ? ` ${point.unit}` : ''} · ${point.dateTime || 'Date not recorded'} · episode ${point.episodeId || 'not recorded'}${point.referenceRange ? ` · reference ${point.referenceRange}` : ''}${point.flag ? ` · ${point.flag}` : ''}`}</title>
+          <title>{`${point.displayValue}${point.unit ? ` ${point.unit}` : ''} · ${point.dateTime || 'Date not recorded'} · Episode ${episodeNumbers.get(point.episodeId) || '?'}${point.referenceRange ? ` · reference ${point.referenceRange}` : ''}${point.flag ? ` · ${point.flag}` : ''}`}</title>
         </circle>
         {labelled.has(index) && <text x={x(index)} y={height - 14} textAnchor={points.length === 1 ? 'middle' : index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} className="chart-date-label">{shortDate(point.dateTime)}</text>}
       </g>)}

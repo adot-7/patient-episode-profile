@@ -134,8 +134,8 @@ test('profile API loads selected episode collections, notes, and source provenan
   assert.equal(response.status, 200);
   assert.equal(response.body.episodeId, '1-2025');
   assert.equal(response.body.diagnoses[0].diagnosis, 'Recorded diagnosis');
-  assert.equal(response.body.medications.length, 2);
-  assert.ok(response.body.medications.some((item) => item.medication === 'Note-only medication' && item.needsVerification));
+  assert.equal(response.body.medications.length, 1);
+  assert.ok(response.body.unassignedMedicationOrders.some((item) => item.medication === 'Note-only medication' && item.needsVerification && /date not recorded/i.test(item.temporalAssociation)));
   assert.equal(response.body.notes[0].content[0], 'Assessment: Recorded findings.');
   assert.equal(response.body.labOrders[0].name, 'CBC');
   assert.equal(response.body.labOrders[0].results[0].value, '80');
@@ -229,6 +229,27 @@ test('historical medication absence discloses later-date source orders excluded 
   assert.equal(response.body.medicationCoverage.excludedOutsideWindow, 1);
 });
 
+test('open-ended latest visit does not assign future-dated or undated medication orders to that visit', async () => {
+  globalThis.fetch = async (input, options = {}) => {
+    if (new URL(String(input)).pathname === '/clinical-notes/list') return jsonResponse({ total_records: 0, data: [] });
+    if (new URL(String(input)).pathname === '/med/list') return jsonResponse({ data: { orders: [
+      { medication_name: 'Order placed on visit date', start_date: '12 JAN 2025', status: 'PENDING' },
+      { medication_name: 'Later-date order', start_date: '13 JAN 2025', status: 'PENDING' },
+      { medication_name: 'Undated order', status: 'ACTIVE' },
+    ] } });
+    return sansysFixtureFetch(input, options);
+  };
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.episode.dateTo, '');
+  assert.deepEqual(response.body.medications.map((item) => item.medication), ['Order placed on visit date']);
+  assert.deepEqual(response.body.unassignedMedicationOrders.map((item) => item.medication), ['Later-date order', 'Undated order']);
+  assert.equal(response.body.medicationCoverage.openEndedWindow, true);
+  assert.equal(response.body.medicationCoverage.laterOrdersOnOpenVisit, 1);
+  assert.equal(response.body.medicationCoverage.unassignedOrders, 2);
+  assert.ok(response.body.medicationCoverage.association.includes('does not establish administration'));
+});
+
 test('lightweight episode requests fetch no note details and concurrent identical requests share upstream work', async () => {
   const [first, second] = await Promise.all([request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false'), request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false')]);
   assert.equal(first.status, 200); assert.equal(second.status, 200);
@@ -263,7 +284,7 @@ test('note enrichment reuses initial endpoint records and returns disclosed boun
   assert.equal(fetchCalls.filter((call) => call === 'GET /clinical-notes/view/NOTE-1').length, 1);
   assert.equal(response.body.noteCoverage.detailLimit, 1);
   assert.equal(response.body.noteCoverage.headerLimit, 200);
-  assert.ok(response.body.medications.some((item) => item.medication === 'Note-only medication'));
+  assert.ok(response.body.unassignedMedicationOrders.some((item) => item.medication === 'Note-only medication'));
 });
 
 test('complete note retrieval paginates past 200 and opens every note, including the final source note', async () => {
@@ -406,7 +427,7 @@ test('longitudinal endpoint fetches selected server-side episodes and reports co
       assert.match(body.messages[1].content, /Overall clinical story/);
       assert.match(body.messages[1].content, /Former smoker/);
       assert.match(body.messages[1].content, /Platelets/);
-      const sections = ['Overall clinical story', 'Dated clinical timeline', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'].map((title, index) => ({ title, items: [index === 0 ? 'Dated recorded story.' : 'Not recorded in supplied records.'] }));
+      const sections = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'].map((title, index) => ({ title, items: [index === 0 ? 'Dated recorded story.' : 'Not recorded in supplied records.'] }));
       return jsonResponse({ choices: [{ message: { content: JSON.stringify({ sections }) } }] });
     }
     return sansysFixtureFetch(url, options);

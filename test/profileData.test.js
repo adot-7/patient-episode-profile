@@ -27,6 +27,15 @@ test('longitudinal profile merges repeated conditions and medication courses whi
   assert.equal(metricSeries(profile.vitalReadings, 'Diastolic blood pressure')[1].value, 85);
 });
 
+test('repeated allergy records retain their dates and episode references for chronological display', () => {
+  const profile = buildPatientProfile([
+    { patient: { episodeId: 'visit-late', episode: { id: 'visit-late', startDate: '2026-01-01' }, allergies: { items: [{ allergy: 'Penicillin', reaction: 'Rash', date: '2025-12-01' }] } } },
+    { patient: { episodeId: 'visit-early', episode: { id: 'visit-early', startDate: '2025-01-01' }, allergies: { items: [{ allergy: 'Penicillin', reaction: 'Rash', date: '2025-01-02' }] } } },
+  ]);
+  assert.equal(profile.allergies.length, 1);
+  assert.deepEqual(profile.allergies[0].records, [{ episodeId: 'visit-early', date: '2025-01-02' }, { episodeId: 'visit-late', date: '2025-12-01' }]);
+});
+
 test('vital metric series sorts Sansys day-month timestamps chronologically', () => {
   const profile = buildPatientProfile([{ patient: {
     episodeId: '2-3',

@@ -141,6 +141,32 @@ function inEpisodeWindow(value, episode) {
   return date >= episode.startDate && (!episode.dateTo || date <= episode.dateTo);
 }
 
+function medicationWindowStatus(medication, episode) {
+  const start = parseLooseDate(medication.startDate);
+  const stop = parseLooseDate(medication.stopDate);
+  const windowStart = parseLooseDate(episode?.startDate);
+  const windowEnd = parseLooseDate(episode?.dateTo);
+  if (!start && !stop) return { matched: false, reason: 'order date not recorded' };
+  if (!windowStart) return { matched: false, reason: 'visit date not recorded' };
+  const courseStart = start || stop;
+  const courseEnd = stop || start;
+  if (courseEnd < windowStart) return { matched: false, reason: 'order course ends before visit window' };
+  if (windowEnd && courseStart > windowEnd) return { matched: false, reason: 'order course starts after visit window' };
+  if (!windowEnd && start && start > windowStart) return { matched: false, reason: 'visit end boundary unknown; order starts after visit date' };
+  return { matched: true, reason: windowEnd ? 'order dates overlap inferred visit window' : 'order started on/before open visit window; stay boundary unknown' };
+}
+
+function partitionMedicationOrders(orders, episode) {
+  const inWindow = [];
+  const unassigned = [];
+  for (const order of orders || []) {
+    const association = medicationWindowStatus(order, episode);
+    const row = { ...order, temporalAssociation: association.reason };
+    (association.matched ? inWindow : unassigned).push(row);
+  }
+  return { inWindow, unassigned };
+}
+
 function addDays(value, amount) {
   if (!value) return '';
   const date = new Date(`${value}T00:00:00Z`);
@@ -666,13 +692,20 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
     const { notes } = enriched;
     const facts = factsFromNotes(notes);
     const merged = {};
-    for (const name of ['diagnoses', 'problems', 'complaints', 'medications', 'labOrders', 'radOrders', 'vitals']) merged[name] = mergeFacts(base[name] || [], facts[name] || [], name);
+    for (const name of ['diagnoses', 'problems', 'complaints', 'labOrders', 'radOrders', 'vitals']) merged[name] = mergeFacts(base[name] || [], facts[name] || [], name);
+    const medicationPartition = partitionMedicationOrders(
+      mergeFacts([...(base.medications || []), ...(base.unassignedMedicationOrders || [])], facts.medications || [], 'medications'),
+      base.episode,
+    );
+    merged.medications = medicationPartition.inWindow;
     merged.problems = merged.problems.filter((problem) => { const onset = parseLooseDate(problem.dateOnset); return !base.episode.dateTo || !onset || onset <= base.episode.dateTo; });
     const patient = {
       ...base, ...merged, notes,
+      unassignedMedicationOrders: medicationPartition.unassigned,
       backgroundHistory: extractBackgroundHistory(notes),
       allergies: { ...base.allergies, items: mergeFacts(base.allergies.items, facts.allergies, 'allergies') },
       noteCoverage: enriched.coverage,
+      medicationCoverage: { ...base.medicationCoverage, unassignedOrders: medicationPartition.unassigned.length, openEndedWindow: !base.episode.dateTo },
       activeMedications: merged.medications.filter((item) => clean(item.status).toLowerCase() === 'active'),
       dischargeMedications: merged.medications.filter((item) => clean(item.status).toLowerCase() === 'active' && !/(infusion|injection|\binj\b|\biv\b|intraven|vial|ampoule|\bamp\b|dextrose|saline|chemotherapy|dressing)/i.test(`${item.medication} ${item.service} ${item.route}`)),
     };
@@ -701,8 +734,9 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
   const endpointProblems = mapEndpointList(problemsRaw, 'problems', '/problems/dash-list', episode, mapProblem);
   const endpointComplaints = mapEndpointList(complaintsRaw, 'complaints', '/chiefcomplaint/dash-list/:patientIen', episode, mapComplaint)
     .filter((item) => inEpisodeWindow(item.date, episode));
-  const endpointMedications = mapEndpointList(medicationsRaw, 'orders', '/med/list', episode, mapMedication, (item) => item.medication_ien)
-    .filter((item) => inEpisodeWindow(item.startDate || item.stopDate, episode));
+  const endpointMedicationRows = mapEndpointList(medicationsRaw, 'orders', '/med/list', episode, mapMedication, (item) => item.medication_ien);
+  const endpointMedicationPartition = partitionMedicationOrders(endpointMedicationRows, episode);
+  const endpointMedications = endpointMedicationPartition.inWindow;
   const endpointLabs = mapEndpointList(labsRaw, 'orders', '/lab/list', episode, mapLab, (item) => item.orderIen ?? item.order_ien)
     .filter((item) => inEpisodeWindow(item.orderDateTime, episode));
   const endpointRadiology = mapEndpointList(radRaw, 'orders', '/rad/cpoe-list', episode, mapRadiology, (item) => item.order_ien)
@@ -715,7 +749,8 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
     return !episode.dateTo || !onset || onset <= episode.dateTo;
   });
   const complaints = mergeFacts(endpointComplaints, noteFacts.complaints, 'complaints');
-  const medications = mergeFacts(endpointMedications, noteFacts.medications, 'medications');
+  const medicationPartition = partitionMedicationOrders(mergeFacts(endpointMedicationRows, noteFacts.medications, 'medications'), episode);
+  const medications = medicationPartition.inWindow;
   const patient = {
     ...shell,
     episodeId: episode.id,
@@ -727,13 +762,17 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
     problems,
     complaints,
     medications,
+    unassignedMedicationOrders: medicationPartition.unassigned,
     medicationCoverage: {
       returnedOrders: listOf(medicationsRaw, 'orders').length,
       matchedDatedWindow: endpointMedications.filter((item) => parseLooseDate(item.startDate || item.stopDate)).length,
-      undatedOrders: endpointMedications.filter((item) => !parseLooseDate(item.startDate || item.stopDate)).length,
+      undatedOrders: endpointMedicationPartition.unassigned.filter((item) => !parseLooseDate(item.startDate || item.stopDate)).length,
       excludedOutsideWindow: listOf(medicationsRaw, 'orders').length - endpointMedications.length,
+      unassignedOrders: medicationPartition.unassigned.length,
+      laterOrdersOnOpenVisit: medicationPartition.unassigned.filter((item) => item.temporalAssociation === 'visit end boundary unknown; order starts after visit date').length,
+      openEndedWindow: !episode.dateTo,
       visitType: episode.visitType || 'recorded',
-      association: 'Requested visit plus fallback date window; source rows may not contain an episode ID.',
+      association: 'Requested visit plus inferred start/stop overlap with fallback date window; source rows may not contain an episode ID. Orders on an open-ended visit after its start date remain unassigned because the stay end is unknown. Order association does not establish administration or indication.',
     },
     activeMedications: medications.filter((item) => [item.status, ...(item.statuses || [])].some((status) => clean(status).toLowerCase() === 'active')),
     dischargeMedications: medications.filter((item) => [item.status, ...(item.statuses || [])].some((status) => clean(status).toLowerCase() === 'active') && !/(infusion|injection|\binj\b|\biv\b|intraven|vial|ampoule|\bamp\b|dextrose|saline|chemotherapy|dressing)/i.test(`${item.medication} ${item.service} ${item.route}`)),

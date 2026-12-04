@@ -60,6 +60,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .pill { display: inline-flex; align-items: center; width: fit-content; min-height: 19px; padding: 1px 5px; border: 1px solid var(--border-dark); color: #333; background: #f7f7f7; font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
 .pill-green { border-color: #8aa78f; color: #244d2d; background: var(--ok-bg); }
 .pill-blue { border-color: #9aafc0; color: #244b68; background: var(--accent-bg); }
+.pill-amber { border-color: #d6b36c; color: #654b17; background: #fff5dc; }
+.pill-red { border-color: #d69a9a; color: #7c2424; background: #fff0f0; }
+.pill-gray { border-color: #b7bfc5; color: #47535b; background: #f0f2f4; }
 
 .profile-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: stretch; gap: 0; min-height: 570px; border-top: 1px solid var(--border); }
 .episode-sidebar { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 50px); overflow: auto; border-right: 1px solid var(--border-dark); background: #fff; }
@@ -73,7 +76,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .nav-item strong { overflow: hidden; color: inherit; font-size: 11px; font-weight: 700; text-overflow: ellipsis; }
 .nav-item small { overflow: hidden; color: #555; font-size: 10px; line-height: 1.3; text-overflow: ellipsis; }
 .nav-icon { width: 15px; flex: none; color: var(--accent); font-size: 13px; text-align: center; }
-.episode-nav-heading { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px 4px; border-bottom: 1px solid var(--border); color: var(--muted); background: var(--header); font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.episode-nav-heading { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px 4px; border-bottom: 1px solid var(--border); color: var(--muted); background: var(--header); font-size: 9px; font-weight: 700; letter-spacing: .03em; }
 .episode-nav-heading span:last-child { min-width: 16px; padding: 0 3px; border: 1px solid var(--border); text-align: center; }
 .episode-nav-list { max-height: none; overflow: visible; padding: 0; }
 .episode-nav-item { gap: 6px; padding: 7px 7px; }
@@ -89,6 +92,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .episode-brief { width: 100%; }
 .episode-brief > strong { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; }
 .episode-place { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.source-clinical-label { text-transform: lowercase; }
+.source-clinical-label::first-letter { text-transform: uppercase; }
 .latest-episode-badge { padding: 1px 4px; color: var(--accent); border: 1px solid var(--accent); font-size: 9px; }
 .latest-visits { display: grid; gap: 6px; padding: 10px; border-bottom: 1px solid var(--border); background: #f5f8fb; }
 .latest-visits > strong { font-size: 11px; }
@@ -97,6 +102,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .latest-visits > div { display: flex; flex-wrap: wrap; gap: 5px; }
 .latest-visits button { padding: 4px 6px; border: 1px solid #c3d3df; color: #225579; background: white; font-size: 10px; }
 .episode-brief dl { display: grid; gap: 6px; margin: 5px 0 1px; }
+.episode-brief dl > div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 5px; }
 .episode-brief dt { color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .04em; }
 .episode-brief dd { margin: 1px 0 0; color: var(--text); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
 .episode-brief dd small { display: block; margin-top: 3px; }
@@ -300,6 +306,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .episode-report-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--header); }
 .episode-report-header h2 { margin: 0; color: #222; font-size: 13px; font-weight: 700; }
 .episode-report-header span { color: #444; font-size: 10px; }
+.episode-title-row p { margin-top: 4px; color: #444; font-size: 11px; }
 .episode-report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; padding: 1px 8px; }
 .report-section { min-width: 0; padding: 5px 2px; border-bottom: 1px solid #ddd; }
 .report-section h3 { margin: 0 0 3px; color: #333; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
@@ -333,7 +340,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .note-index-count { margin: 5px 7px 7px; color: #444; font-size: 10px; }
 .ai-summary-text { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; max-width: 100%; margin: 0 7px 7px; padding: 8px; overflow-wrap: anywhere; background: #f7fafc; }
 .ai-summary-section { min-width: 0; padding: 10px 12px; border: 1px solid #d5dce2; border-left: 3px solid var(--accent); background: #fff; }
-.summary-overall-clinical-story, .summary-dated-clinical-timeline, .summary-monitoring-considerations { grid-column: 1 / -1; }
+.summary-overall-clinical-story, .summary-diagnoses-by-episode, .summary-monitoring-considerations { grid-column: 1 / -1; }
 .ai-summary-section h3 { margin: 0 0 3px; color: #2b4c65; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .ai-summary-section ul { margin: 0; padding-left: 17px; }
 .ai-summary-section li { margin: 2px 0; color: #1c1c1c; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -344,6 +351,41 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .background-category ul { margin: 0; padding-left: 18px; }
 .background-category li { margin: 5px 0; overflow-wrap: anywhere; }
 .background-category small { display: block; margin-top: 3px; color: var(--muted); }
+.history-timeline, .allergy-timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.history-timeline li, .allergy-timeline li { display: grid; grid-template-columns: 122px minmax(0, 1fr); gap: 8px; padding: 8px 3px; border-bottom: 1px solid #d8dde1; }
+.history-timeline li:last-child, .allergy-timeline li:last-child { border-bottom: 0; }
+.history-timeline time, .allergy-timeline time { color: #3f4b54; font-size: 11px; font-weight: 650; }
+.history-timeline li > div, .allergy-timeline li > div { display: grid; gap: 3px; min-width: 0; }
+.history-timeline strong, .allergy-timeline strong { color: #20272c; font-size: 12px; }
+.history-timeline span, .allergy-timeline span { color: #30383e; font-size: 11px; line-height: 1.4; }
+.history-timeline small, .allergy-timeline small { color: #4a555d; font-size: 10px; }
+.allergy-timeline li { border-left: 3px solid #a74444; padding-left: 8px; }
+.episode-diagnosis-list { display: grid; gap: 8px; margin: 6px 7px 8px; }
+.episode-diagnosis-group { --episode-accent: #2e668e; min-width: 0; border: 1px solid #d3dce3; border-left: 5px solid var(--episode-accent); border-radius: 4px; background: #fff; }
+.episode-accent-0 { --episode-accent: #28628d; }
+.episode-accent-1 { --episode-accent: #3e765a; }
+.episode-accent-2 { --episode-accent: #8a6330; }
+.episode-accent-3 { --episode-accent: #6c5b92; }
+.episode-accent-4 { --episode-accent: #a14e57; }
+.episode-diagnosis-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 10px; background: #f5f8fa; border-bottom: 1px solid #e0e5e9; }
+.episode-diagnosis-header > div:first-child { display: grid; gap: 2px; }
+.episode-diagnosis-header strong { color: var(--episode-accent); font-size: 12px; }
+.episode-diagnosis-header span { color: #414b52; font-size: 11px; }
+.episode-diagnosis-counts { display: flex; flex-wrap: wrap; gap: 4px; }
+.episode-diagnosis-facts { display: grid; }
+.episode-diagnosis-link, .episode-problem-link { display: grid; gap: 3px; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid #e4e8eb; background: #fff; color: #20272c; text-align: left; }
+.episode-diagnosis-link { cursor: pointer; }
+.episode-diagnosis-link:hover { background: #f5f9fc; }
+.episode-diagnosis-link > span, .episode-problem-link > span { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.episode-diagnosis-link strong, .episode-problem-link strong { font-size: 12px; }
+.episode-diagnosis-link small, .episode-problem-link small { color: #414b52; font-size: 10px; }
+.episode-diagnosis-orders { padding: 0 10px; }
+.episode-diagnosis-orders > summary { padding: 8px 0; color: #285d80; cursor: pointer; font-size: 11px; font-weight: 650; }
+.episode-diagnosis-orders ul { display: grid; gap: 5px; margin: 0 0 8px; padding-left: 18px; }
+.episode-diagnosis-orders li { padding: 4px 2px; color: #263039; font-size: 11px; }
+.episode-diagnosis-orders li small { display: block; color: #414b52; font-size: 10px; }
+.episode-diagnosis-orders details > summary { padding: 5px; color: #744d1b; cursor: pointer; font-size: 10px; }
+.episode-diagnosis-orders details li { color: #704b1e; }
 .medication-course-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .medication-course-grid .fact-row { min-width: 0; padding: 8px; border: 1px solid var(--border); overflow-wrap: anywhere; }
 .medication-dates { display: grid; gap: 3px; margin: 3px 0 0; font-size: 11px; }
@@ -418,6 +460,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
   .vitals-grid { grid-template-columns: 1fr; }
   .patient-demographics { gap: 3px 10px; }
   .overview-brief-grid { grid-template-columns: 1fr; }
+  .history-timeline li, .allergy-timeline li { grid-template-columns: 1fr; gap: 3px; }
+  .episode-diagnosis-header { align-items: flex-start; }
+  .episode-diagnosis-counts { justify-content: flex-start; }
 }
 .note-evidence { margin-block: 12px; padding: 12px; border: 1px solid #d8e1e8; border-radius: 10px; }
 .note-evidence details { margin-block: 10px; }
