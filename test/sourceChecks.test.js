@@ -25,6 +25,13 @@ test('source checks reject onset/status confusion, wrong drug dates, and wrong o
   assert.ok(issues('Key Medications', 'AMARYL 1MG TAB: start 02 NOV 2026 16:12, PENDING.').length > 0);
 });
 
+test('sodium laboratory mentions do not borrow sodium chloride medication dates', () => {
+  const source = { ...patient, medications: [{ medication: 'SODIUM CHLORIDE UD 0.9% 100ML', startDate: '2026-11-05', status: 'ACTIVE' }],
+    labOrders: [{ name: 'Serum sodium', orderDateTime: '2026-11-02', results: [{ name: 'Sodium', value: '138', unit: 'mmol/L', dateTime: '2026-11-02' }] }] };
+  assert.deepEqual(sourceClaimIssues([{ title: 'Condition and investigation trends', items: ['2026-11-02: Sodium result 138 mmol/L.'] }], [source]), []);
+  assert.ok(sourceClaimIssues([{ title: 'Medication course', items: ['2026-11-02: SODIUM CHLORIDE UD 0.9% 100ML order ACTIVE.'] }], [source]).length > 0);
+});
+
 test('an episode ID containing a generic fixture word is not mistaken for a medication reference', () => {
   const fixture = { episode: { id: 'FIXTURE-2', startDate: '2026-07-03' }, medications: [{ medication: 'Fixture medicine', startDate: '2026-07-01', status: 'PENDING' }] };
   assert.deepEqual(sourceClaimIssues([{ title: 'Dated clinical timeline', items: ['2026-07-03 · episode FIXTURE-2: outpatient episode recorded.'] }], [fixture]), []);

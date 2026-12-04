@@ -10,6 +10,7 @@ const originalCache = process.env.AI_CACHE_MS;
 process.env.AI_PROVIDER = 'auto';
 process.env.AI_CACHE_MS = '0';
 process.env.GEMINI_MIN_INTERVAL_MS = '0';
+process.env.GEMINI_TPM = '0';
 delete process.env.ANTHROPIC_API_KEY;
 
 const { generateEpisodeSummary, generateLongitudinalSummary, formatStructuredSummary } = await import('../server/ai.js');

@@ -20,6 +20,11 @@ function problemName(value) {
 function brand(value) {
   const name = clean(value).toLowerCase();
   const first = name.match(/\b\d*[a-z][a-z0-9-]*/i)?.[0] || '';
+  // A laboratory analyte is not an order for a similarly named salt or fluid.
+  // Require the recorded two-word drug name before matching its dates/status.
+  if (/^(sodium|potassium|calcium|magnesium|glucose|iron)$/.test(first)) {
+    return name.split(/[\s,]+/).slice(0, 2).join(' ');
+  }
   return /^(fixture|recorded|example|test)$/.test(first) ? name : first;
 }
 

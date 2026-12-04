@@ -22,6 +22,7 @@ let ollamaPending = 0;
 let geminiTail = Promise.resolve();
 let geminiLastRequestAt = 0;
 let geminiBlockedUntil = 0;
+const geminiTokenWindow = [];
 
 function providerMode() {
   return String(process.env.AI_PROVIDER || 'auto').toLowerCase().trim();
@@ -253,31 +254,53 @@ async function requestOllama(prompt, maxTokens, headings, localEvidence, schema)
   }
 }
 
-async function geminiRequestSlot() {
+async function geminiRequestSlot(estimatedTokens, onProgress) {
   const interval = Math.max(0, Number(process.env.GEMINI_MIN_INTERVAL_MS ?? 4500));
+  const tpm = Math.max(0, Number(process.env.GEMINI_TPM ?? 250000));
+  if (tpm && estimatedTokens > tpm * 0.9) throw providerError('Gemini', `input is approximately ${estimatedTokens} tokens, too large for the configured ${tpm} input tokens/minute quota. Reduce the source packet or process it in smaller batches.`, 413);
   const turn = geminiTail.then(async () => {
+    if (tpm) {
+      while (true) {
+        const now = Date.now();
+        while (geminiTokenWindow.length && geminiTokenWindow[0].at + 62000 <= now) geminiTokenWindow.shift();
+        if (geminiTokenWindow.reduce((total, entry) => total + entry.tokens, 0) + estimatedTokens <= tpm * 0.9) break;
+        const wait = Math.max(1000, geminiTokenWindow[0].at + 62000 - now);
+        onProgress?.({ stage: 'waiting-for-model-quota', completed: 0, total: 1, waitSeconds: Math.ceil(wait / 1000) });
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
     const wait = Math.max(0, geminiLastRequestAt + interval - Date.now(), geminiBlockedUntil - Date.now());
-    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    if (wait) {
+      onProgress?.({ stage: 'waiting-for-model-quota', completed: 0, total: 1, waitSeconds: Math.ceil(wait / 1000) });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
     geminiLastRequestAt = Date.now();
+    const reservation = { at: geminiLastRequestAt, tokens: estimatedTokens };
+    if (tpm) geminiTokenWindow.push(reservation);
+    return reservation;
   });
   geminiTail = turn.catch(() => {});
-  await turn;
+  return turn;
 }
 
-function minuteLimitDelay(response, message) {
+function minuteLimitDelay(response, message, estimatedTokens) {
   if (response.status !== 429 || !/per.minute|requests per minute|retry in/i.test(message)) return 0;
+  const advertisedLimit = Number(message.match(/input_token_count,\s*limit:\s*(\d+)/i)?.[1]);
+  if (advertisedLimit && estimatedTokens >= advertisedLimit) return 0;
   const seconds = Number(message.match(/retry in\s+([\d.]+)\s*s/i)?.[1]);
   const retryAfter = Number(response.headers?.get?.('retry-after'));
   return Math.min(120000, Math.max(5000, Number.isFinite(seconds) ? Math.ceil(seconds * 1000) + 1000 : 0,
     Number.isFinite(retryAfter) ? retryAfter * 1000 : 0));
 }
 
-async function requestGemini(prompt, apiKey, maxTokens, headings, schema) {
+async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProgress) {
   const model = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
   const reasoning = process.env.GEMINI_REASONING_EFFORT || (/flash-lite/i.test(model) ? 'minimal' : 'low');
+  const estimatedTokens = Math.ceil((prompt.length + (schema ? NOTE_SELECTION_PROMPT : SYSTEM_PROMPT).length + JSON.stringify(schema || summarySchema(headings)).length) / 2.5);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await geminiRequestSlot();
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+    const reservation = await geminiRequestSlot(estimatedTokens, onProgress);
+    let response;
+    response = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
@@ -294,14 +317,22 @@ async function requestGemini(prompt, apiKey, maxTokens, headings, schema) {
       const detail = typeof response.json === 'function' ? await response.json().catch(() => null) : null;
       const error = Array.isArray(detail) ? detail[0]?.error : detail?.error;
       const message = typeof error?.message === 'string' ? error.message.replaceAll(apiKey, '[redacted]') : '';
-      const delay = minuteLimitDelay(response, message);
+      const delay = minuteLimitDelay(response, message, estimatedTokens);
+      const index = geminiTokenWindow.indexOf(reservation);
+      if (index >= 0) geminiTokenWindow.splice(index, 1);
       if (delay && attempt < 2) {
         geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + delay);
+        continue;
+      }
+      if (response.status === 503 && attempt < Math.min(2, Math.max(0, Number(process.env.GEMINI_MAX_503_RETRIES ?? 2)))) {
+        const backoff = Math.max(0, Number(process.env.GEMINI_503_BACKOFF_MS ?? 10000)) * (attempt + 1);
+        geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + backoff);
         continue;
       }
       throw providerError('Gemini', `returned HTTP ${response.status}${response.status === 429 ? ' (project rate limit or quota exceeded)' : ''}${message ? `: ${message}` : '.'}`, response.status >= 500 ? 502 : response.status);
     }
     const body = await response.json();
+    if (Number.isFinite(body.usage?.prompt_tokens)) reservation.tokens = body.usage.prompt_tokens;
     if (body.choices?.[0]?.finish_reason === 'length') throw providerError('Gemini', 'summary was cut off before completion.');
     const summary = body.choices?.[0]?.message?.content?.trim();
     if (!summary) throw providerError('Gemini', 'returned no summary.');
@@ -337,12 +368,12 @@ async function requestConfiguredProviders(prompt, maxTokens, headings, options =
     if (!key) throw Object.assign(new Error('Gemini is selected: set GEMINI_API_KEY in the server .env file.'), { status: 503 });
     try {
       try {
-        return complete(await requestGemini(prompt, key, maxTokens, headings, options.schema));
+        return complete(await requestGemini(prompt, key, maxTokens, headings, options.schema, options.onProgress));
       } catch (error) {
         if (error.reason !== 'invalid_summary') throw error;
         // One bounded correction for malformed/unsupported output, never for quota/auth failures.
         const correction = `${prompt}\n\nCorrect the previous response before returning the complete JSON. Source-check feedback: ${error.message}. Preserve recorded dates/statuses exactly and do not infer missing information.`;
-        return complete(await requestGemini(correction, key, maxTokens, headings, options.schema));
+        return complete(await requestGemini(correction, key, maxTokens, headings, options.schema, options.onProgress));
       }
     } catch (error) {
       if (!options.sourcePatients?.length) throw error;
@@ -400,7 +431,7 @@ async function requestConfiguredProviders(prompt, maxTokens, headings, options =
 }
 
 async function callConfiguredProviders(prompt, maxTokens, headings, options = {}) {
-  const ttl = Math.max(0, Number(process.env.AI_CACHE_MS ?? 300000));
+  const ttl = Math.max(0, Number(options.cacheTtlMs ?? process.env.AI_CACHE_MS ?? 300000));
   if (!ttl) return requestConfiguredProviders(prompt, maxTokens, headings, options);
   const key = createHash('sha256').update(JSON.stringify({
     prompt, maxTokens, schema: options.schema, mode: providerMode(), model: MODEL, anthropicModel: ANTHROPIC_MODEL,
@@ -432,7 +463,11 @@ async function callConfiguredProviders(prompt, maxTokens, headings, options = {}
 async function prepareNotes(patients, options) {
   return prepareClinicalNotes(patients, {
     onProgress: options.onProgress,
-    select: ({ prompt, schema, validate }) => callConfiguredProviders(prompt, 2048, [], { schema, validate }),
+    directLimit: patients.length > 1 ? Math.min(Number(process.env.NOTE_SYNTHESIS_CHARS || 600000), 450000) : undefined,
+    select: ({ prompt, schema, validate }) => callConfiguredProviders(prompt, 2048, [], {
+      schema, validate, onProgress: options.onProgress,
+      cacheTtlMs: process.env.AI_CACHE_MS === '0' ? 0 : Number(process.env.AI_EXTRACTION_CACHE_MS || 1800000),
+    }),
   });
 }
 
@@ -440,7 +475,7 @@ function notePipelineFailure(error, patients, headings) {
   if (error.name === 'AbortError') throw error;
   if (providerMode() !== 'gemini' || process.env.GEMINI_FACTS_FALLBACK !== 'true') throw error;
   return { ...recordedEvidenceSummary(patients, headings),
-    fallback: { from: 'gemini', reason: 'note evidence processing did not complete' },
+    fallback: { from: 'gemini', reason: error.status === 429 ? 'model rate/quota limit interrupted note processing' : error.status === 503 || error.message?.includes('HTTP 503') ? 'model high demand interrupted note processing' : error.status === 413 ? 'note packet exceeded the model throughput budget' : error.reason === 'invalid_summary' || error.status === 400 ? 'model rejected note-selection output' : 'note evidence processing did not complete' },
     inputCoverage: { notes: error.noteCoverage }, noteEvidence: [],
   };
 }
@@ -498,8 +533,7 @@ function longitudinalPrompt(episodes, packet) {
   });
   // Reserve the actual serialized note evidence before budgeting structured records.
   // Header-heavy arrays and verbose orders must never evict already-budgeted bodies.
-  const noteChars = JSON.stringify(packet.evidence).length;
-  const episodeBudget = Math.floor(Math.max(0, 100000 - noteChars - source.length - 2) / Math.max(1, source.length));
+  const episodeBudget = Math.floor(100000 / Math.max(1, source.length));
   source.forEach((record, index) => {
     const patient = selected[index];
     const fields = ['diagnoses', 'problems', 'complaints', 'medications', 'labOrders', 'radiologyOrders', 'vitals', 'backgroundHistory'];

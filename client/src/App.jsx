@@ -12,8 +12,8 @@ const OVERVIEW = '__overview__';
 function GenerationSource({ state }) {
   if (!state?.model) {
     const progress = state?.progress;
-    const labels = { queued: 'Waiting to prepare evidence', 'discovering-visits': 'Loading source visits', 'loading-visits': 'Retrieving selected visits', 'retrieving-notes': 'Retrieving all available note bodies', 'extracting-note-evidence': 'Processing all note passages in batches', 'reducing-note-evidence': 'Combining source-linked evidence', synthesizing: 'Writing the clinical synthesis' };
-    return progress ? <p className="coverage-note" role="status">{labels[progress.stage] || 'Preparing summary'}{progress.episodeId ? ` · visit ${progress.episodeId}` : ''} · {progress.completed} / {progress.total}</p> : null;
+    const labels = { queued: 'Waiting to prepare evidence', 'discovering-visits': 'Loading source visits', 'loading-visits': 'Retrieving selected visits', 'retrieving-notes': 'Retrieving all available note bodies', 'extracting-note-evidence': 'Processing all note passages in batches', 'reducing-note-evidence': 'Combining source-linked evidence', 'waiting-for-model-quota': 'Waiting for the model input quota to reset', synthesizing: 'Writing the clinical synthesis' };
+    return progress ? <p className="coverage-note" role="status">{labels[progress.stage] || 'Preparing summary'}{progress.episodeId ? ` · visit ${progress.episodeId}` : ''}{progress.waitSeconds ? ` · about ${progress.waitSeconds}s` : ` · ${progress.completed} / ${progress.total}`}</p> : null;
   }
   const label = ({ ollama: 'Local Ollama', gemini: 'Gemini', bharatcode: 'BharatCode', anthropic: 'Anthropic', recorded: 'Recorded source data' })[state.provider] || 'AI';
   const notes = state.inputCoverage?.notes;

@@ -4,7 +4,7 @@ import { generateEpisodeSummary } from '../server/ai.js';
 import { buildLocalEvidence } from '../server/localEvidence.js';
 
 const originalFetch = globalThis.fetch;
-const envKeys = ['AI_PROVIDER', 'AI_CACHE_MS', 'OLLAMA_MODEL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GEMINI_REASONING_EFFORT', 'GEMINI_LOCAL_FALLBACK', 'GEMINI_FACTS_FALLBACK', 'GEMINI_MIN_INTERVAL_MS', 'NOTE_SYNTHESIS_CHARS', 'NOTE_BATCH_CHARS'];
+const envKeys = ['AI_PROVIDER', 'AI_CACHE_MS', 'OLLAMA_MODEL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GEMINI_REASONING_EFFORT', 'GEMINI_LOCAL_FALLBACK', 'GEMINI_FACTS_FALLBACK', 'GEMINI_MIN_INTERVAL_MS', 'GEMINI_TPM', 'GEMINI_MAX_503_RETRIES', 'GEMINI_503_BACKOFF_MS', 'NOTE_SYNTHESIS_CHARS', 'NOTE_BATCH_CHARS'];
 let saved;
 const headings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
 const patient = {
@@ -33,6 +33,8 @@ beforeEach(() => {
   process.env.OLLAMA_MODEL = 'qwen2.5:7b';
   process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
   process.env.GEMINI_MIN_INTERVAL_MS = '0';
+  process.env.GEMINI_TPM = '0';
+  process.env.GEMINI_MAX_503_RETRIES = '0';
   delete process.env.GEMINI_REASONING_EFFORT;
   process.env.GEMINI_LOCAL_FALLBACK = 'false';
   process.env.GEMINI_FACTS_FALLBACK = 'false';
@@ -312,7 +314,7 @@ test('an extraction outage returns incomplete source highlights without synthesi
   assert.equal(result.summaryMode, 'recorded-facts');
   assert.equal(result.inputCoverage.notes.extractionComplete, false);
   assert.equal(result.inputCoverage.notes.extractionBatchesCompleted, 0);
-  assert.match(result.fallback.reason, /processing did not complete/);
+  assert.match(result.fallback.reason, /high demand|processing did not complete/);
 });
 
 test('an invented note citation triggers bounded correction and only supplied IDs are accepted', async () => {
@@ -381,6 +383,32 @@ test('Gemini waits for a per-minute quota reset and retries that request only', 
   assert.equal(result.provider, 'gemini');
   assert.equal(calls, 2);
   assert.ok(Date.now() - started >= 5000);
+});
+
+test('Gemini retries temporary high demand without resubmitting completed note batches', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  process.env.GEMINI_MAX_503_RETRIES = '1';
+  process.env.GEMINI_503_BACKOFF_MS = '1';
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return { ok: false, status: 503, json: async () => ({ error: { message: 'High demand' } }) };
+    const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.', item2: '' }])) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  assert.equal((await generateEpisodeSummary(patient)).provider, 'gemini');
+  assert.equal(calls, 2);
+});
+
+test('an oversized Gemini input is rejected before any quota-consuming request', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  process.env.GEMINI_TPM = '1000';
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; throw new Error('Provider should not receive an oversized input.'); };
+  await assert.rejects(generateEpisodeSummary({ ...patient, notes: [{ noteIen: 'large', content: ['Recorded note. '.repeat(1000)] }] }), (error) => error.status === 413);
+  assert.equal(calls, 0);
 });
 
 test('a later batch failure preserves earlier validated extraction for a retry', async () => {

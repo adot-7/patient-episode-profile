@@ -21,12 +21,18 @@ services:
         value: "true"
       - key: AI_CACHE_MS
         value: "300000"
+      - key: AI_EXTRACTION_CACHE_MS
+        value: "1800000"
       - key: NOTE_SYNTHESIS_CHARS
         value: "600000"
       - key: NOTE_BATCH_CHARS
-        value: "120000"
+        value: "500000"
       - key: GEMINI_MIN_INTERVAL_MS
         value: "4500"
+      - key: GEMINI_TPM
+        value: "250000"
+      - key: GEMINI_MAX_503_RETRIES
+        value: "2"
       - key: GEMINI_TIMEOUT_MS
         value: "180000"
       - key: SANSYS_BASE_URL

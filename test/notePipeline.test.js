@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildNoteCorpus, prepareClinicalNotes, searchNoteCorpus, validateNoteSelection } from '../server/notePipeline.js';
+import { buildNoteCorpus, noteSelectionSchema, prepareClinicalNotes, searchNoteCorpus, validateNoteSelection } from '../server/notePipeline.js';
 
 const patient = (notes, id = 'ip') => ({ episode: { id }, notes, noteCoverage: { indexComplete: true, retrievalComplete: true } });
 
@@ -65,8 +65,9 @@ test('large-corpus extraction submits all passages and preserves an important no
 
 test('extraction rejects invented evidence and skipped passage accounting; failures retain incomplete coverage', async () => {
   const passages = [{ id: 'one' }, { id: 'two' }];
-  assert.throws(() => validateNoteSelection('{"reviewedIds":["one"],"selectedIds":["one"]}', passages, 2), /every supplied passage/);
-  assert.throws(() => validateNoteSelection('{"reviewedIds":["one","two"],"selectedIds":["invented"]}', passages, 2), /unsupported/);
+  assert.throws(() => validateNoteSelection('{"selectedIds":["invented"]}', passages, 2), /unsupported/);
+  assert.throws(() => validateNoteSelection('{"selectedIds":["one","one"]}', passages, 2), /duplicate/);
+  assert.equal(noteSelectionSchema(['one', 'two'], 2).properties.selectedIds.items.enum, undefined);
   await assert.rejects(prepareClinicalNotes([patient([{ noteIen: 'large', content: ['x'.repeat(50000)] }])], {
     directLimit: 1000, select: async () => { throw new Error('Provider quota exceeded'); },
   }), (error) => error.noteCoverage.extractionComplete === false && error.noteCoverage.passagesSubmitted === 0 && error.noteCoverage.totalPassages > 1);
