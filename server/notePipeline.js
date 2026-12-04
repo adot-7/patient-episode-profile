@@ -57,7 +57,7 @@ function batchesFor(passages, corpus, limit) {
   let chars = 2;
   for (const passage of passages) {
     const size = JSON.stringify(serializedPassage(passage, corpus)).length + 1;
-    if (batch.length && (chars + size > limit || batch.length >= 32)) { batches.push(batch); batch = []; chars = 2; }
+    if (batch.length && (chars + size > limit || batch.length >= 64)) { batches.push(batch); batch = []; chars = 2; }
     batch.push(passage);
     chars += size;
   }
@@ -140,8 +140,10 @@ function coverageFor(corpus, evidence, processing) {
 
 export async function prepareClinicalNotes(patients, { select, onProgress = () => {}, directLimit, batchLimit } = {}) {
   const corpus = buildNoteCorpus(patients);
-  const limit = positiveLimit(directLimit ?? process.env.NOTE_SYNTHESIS_CHARS, 48000);
-  const batchChars = positiveLimit(batchLimit ?? process.env.NOTE_BATCH_CHARS, 24000);
+  // Conservative application budget, not the provider's context limit. The
+  // measured 219-note source case is ~434k JSON chars / 146k Gemini tokens.
+  const limit = positiveLimit(directLimit ?? process.env.NOTE_SYNTHESIS_CHARS, 600000);
+  const batchChars = positiveLimit(batchLimit ?? process.env.NOTE_BATCH_CHARS, 120000);
   const fullEvidence = packEvidence(corpus, corpus.passages, true);
   let selected = corpus.passages;
   const processing = { mode: 'full-text', extractionComplete: true, passagesSubmitted: 0, extractionBatchesCompleted: 0, extractionBatchesTotal: 0, reductionRounds: 0 };

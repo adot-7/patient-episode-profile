@@ -19,6 +19,9 @@ const summaryCache = new Map();
 const summariesInFlight = new Map();
 let ollamaTail = Promise.resolve();
 let ollamaPending = 0;
+let geminiTail = Promise.resolve();
+let geminiLastRequestAt = 0;
+let geminiBlockedUntil = 0;
 
 function providerMode() {
   return String(process.env.AI_PROVIDER || 'auto').toLowerCase().trim();
@@ -250,33 +253,60 @@ async function requestOllama(prompt, maxTokens, headings, localEvidence, schema)
   }
 }
 
-async function requestGemini(prompt, apiKey, maxTokens, headings, schema) {
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-  const reasoning = process.env.GEMINI_REASONING_EFFORT || (/flash-lite/i.test(model) ? 'minimal' : 'low');
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: schema ? NOTE_SELECTION_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: prompt }],
-      max_tokens: maxTokens + 2048,
-      reasoning_effort: reasoning,
-      temperature: 0.1,
-      response_format: { type: 'json_schema', json_schema: { name: schema ? 'note_evidence_selection' : 'clinical_summary', strict: true, schema: schema || summarySchema(headings) } },
-    }),
-    signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS || 60000)),
+async function geminiRequestSlot() {
+  const interval = Math.max(0, Number(process.env.GEMINI_MIN_INTERVAL_MS ?? 4500));
+  const turn = geminiTail.then(async () => {
+    const wait = Math.max(0, geminiLastRequestAt + interval - Date.now(), geminiBlockedUntil - Date.now());
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    geminiLastRequestAt = Date.now();
   });
-  if (!response.ok) {
-    const detail = typeof response.json === 'function' ? await response.json().catch(() => null) : null;
-    const error = Array.isArray(detail) ? detail[0]?.error : detail?.error;
-    const message = typeof error?.message === 'string' ? error.message.replaceAll(apiKey, '[redacted]') : '';
-    throw providerError('Gemini', `returned HTTP ${response.status}${response.status === 429 ? ' (project rate limit or quota exceeded)' : ''}${message ? `: ${message}` : '.'}`, response.status >= 500 ? 502 : response.status);
+  geminiTail = turn.catch(() => {});
+  await turn;
+}
+
+function minuteLimitDelay(response, message) {
+  if (response.status !== 429 || !/per.minute|requests per minute|retry in/i.test(message)) return 0;
+  const seconds = Number(message.match(/retry in\s+([\d.]+)\s*s/i)?.[1]);
+  const retryAfter = Number(response.headers?.get?.('retry-after'));
+  return Math.min(120000, Math.max(5000, Number.isFinite(seconds) ? Math.ceil(seconds * 1000) + 1000 : 0,
+    Number.isFinite(retryAfter) ? retryAfter * 1000 : 0));
+}
+
+async function requestGemini(prompt, apiKey, maxTokens, headings, schema) {
+  const model = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
+  const reasoning = process.env.GEMINI_REASONING_EFFORT || (/flash-lite/i.test(model) ? 'minimal' : 'low');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await geminiRequestSlot();
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'system', content: schema ? NOTE_SELECTION_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: prompt }],
+        max_tokens: maxTokens + 2048,
+        reasoning_effort: reasoning,
+        temperature: 0.1,
+        response_format: { type: 'json_schema', json_schema: { name: schema ? 'note_evidence_selection' : 'clinical_summary', strict: true, schema: schema || summarySchema(headings) } },
+      }),
+      signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS || 180000)),
+    });
+    if (!response.ok) {
+      const detail = typeof response.json === 'function' ? await response.json().catch(() => null) : null;
+      const error = Array.isArray(detail) ? detail[0]?.error : detail?.error;
+      const message = typeof error?.message === 'string' ? error.message.replaceAll(apiKey, '[redacted]') : '';
+      const delay = minuteLimitDelay(response, message);
+      if (delay && attempt < 2) {
+        geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + delay);
+        continue;
+      }
+      throw providerError('Gemini', `returned HTTP ${response.status}${response.status === 429 ? ' (project rate limit or quota exceeded)' : ''}${message ? `: ${message}` : '.'}`, response.status >= 500 ? 502 : response.status);
+    }
+    const body = await response.json();
+    if (body.choices?.[0]?.finish_reason === 'length') throw providerError('Gemini', 'summary was cut off before completion.');
+    const summary = body.choices?.[0]?.message?.content?.trim();
+    if (!summary) throw providerError('Gemini', 'returned no summary.');
+    return { summary, model, provider: 'gemini', ...(body.usage ? { usage: { inputTokens: body.usage.prompt_tokens, outputTokens: body.usage.completion_tokens } } : {}) };
   }
-  const body = await response.json();
-  if (body.choices?.[0]?.finish_reason === 'length') throw providerError('Gemini', 'summary was cut off before completion.');
-  const summary = body.choices?.[0]?.message?.content?.trim();
-  if (!summary) throw providerError('Gemini', 'returned no summary.');
-  return { summary, model, provider: 'gemini' };
 }
 
 async function requestConfiguredProviders(prompt, maxTokens, headings, options = {}) {
@@ -385,7 +415,9 @@ async function callConfiguredProviders(prompt, maxTokens, headings, options = {}
   }
   if (summariesInFlight.has(key)) return structuredClone(await summariesInFlight.get(key));
   const task = requestConfiguredProviders(prompt, maxTokens, headings, options).then((result) => {
-    while (summaryCache.size >= 32) summaryCache.delete(summaryCache.keys().next().value);
+    // Large source corpora can contain many independently reusable extraction
+    // batches. Keep completed batches if a later batch hits a temporary quota.
+    while (summaryCache.size >= 256) summaryCache.delete(summaryCache.keys().next().value);
     summaryCache.set(key, { expiresAt: Date.now() + ttl, result });
     return result;
   });
@@ -400,7 +432,7 @@ async function callConfiguredProviders(prompt, maxTokens, headings, options = {}
 async function prepareNotes(patients, options) {
   return prepareClinicalNotes(patients, {
     onProgress: options.onProgress,
-    select: ({ prompt, schema, validate }) => callConfiguredProviders(prompt, 2048, [], { regenerate: options.regenerate, schema, validate }),
+    select: ({ prompt, schema, validate }) => callConfiguredProviders(prompt, 2048, [], { schema, validate }),
   });
 }
 

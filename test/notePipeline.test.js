@@ -85,3 +85,12 @@ test('hierarchical reduction keeps validated source text and records each reduct
   assert.ok(JSON.stringify(result.evidence).length <= 5000);
   assert.equal(result.coverage.extractionComplete, true);
 });
+
+test('a real-sized 219-note corpus stays in one full-text synthesis packet', async () => {
+  const notes = Array.from({ length: 219 }, (_, index) => ({ noteIen: `N-${index}`, title: 'Recorded clinical note', content: ['A documented observation and plan. '.repeat(50)] }));
+  const result = await prepareClinicalNotes([patient(notes)], { select: () => { throw new Error('This corpus must not trigger extraction.'); } });
+  assert.equal(result.coverage.mode, 'full-text');
+  assert.equal(result.coverage.uniqueFetchedBodies, 219);
+  assert.equal(result.coverage.includedUniqueBodyChars, result.coverage.availableUniqueBodyChars);
+  assert.equal(result.coverage.extractionBatchesTotal, 0);
+});

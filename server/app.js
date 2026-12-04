@@ -22,7 +22,7 @@ export function createApp() {
   const mountPath = appMountPath();
   const apiPath = `${mountPath}/api` || '/api';
 
-  app.get(`${apiPath}/health`, (_req, res) => res.json({ ok: true, service: 'patient-episode-profile', aiProvider: process.env.AI_PROVIDER || 'auto', notePipeline: 'all-notes-hierarchical-v1', revision: process.env.RENDER_GIT_COMMIT || process.env.APP_REVISION || null }));
+  app.get(`${apiPath}/health`, (_req, res) => res.json({ ok: true, service: 'patient-episode-profile', aiProvider: process.env.AI_PROVIDER || 'auto', aiModel: process.env.GEMINI_MODEL || 'gemini-3.6-flash', notePipeline: 'all-notes-hierarchical-v1', noteSynthesisChars: Number(process.env.NOTE_SYNTHESIS_CHARS || 600000), revision: process.env.RENDER_GIT_COMMIT || process.env.APP_REVISION || null }));
   app.get(`${apiPath}/health/sansys`, async (_req, res, next) => {
     try {
       res.json(await checkSansysConnection());

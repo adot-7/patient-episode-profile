@@ -9,6 +9,7 @@ const originalMode = process.env.AI_PROVIDER;
 const originalCache = process.env.AI_CACHE_MS;
 process.env.AI_PROVIDER = 'auto';
 process.env.AI_CACHE_MS = '0';
+process.env.GEMINI_MIN_INTERVAL_MS = '0';
 delete process.env.ANTHROPIC_API_KEY;
 
 const { generateEpisodeSummary, generateLongitudinalSummary, formatStructuredSummary } = await import('../server/ai.js');
@@ -109,6 +110,8 @@ test('falls back to Anthropic Haiku when BharatCode fails', async () => {
 });
 
 test('longitudinal AI uses chronological source evidence and limits monitoring to supported considerations', async () => {
+  const previousLimit = process.env.NOTE_SYNTHESIS_CHARS;
+  process.env.NOTE_SYNTHESIS_CHARS = '12000';
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
     const prompt = body.messages[1].content;
@@ -124,12 +127,17 @@ test('longitudinal AI uses chronological source evidence and limits monitoring t
     assert.ok(prompt.length < 140000);
     return { ok: true, json: async () => ({ choices: [{ message: { content: structuredResponse(longitudinalHeadings, 'Connected recorded story.') } }] }) };
   };
-  const result = await generateLongitudinalSummary([
-    { episode: { id: 'later-episode', startDate: '2026-02-01' }, notes: [{ content: ['x'.repeat(100000)] }] },
-    { episode: { id: 'earlier-episode', startDate: '2025-01-01' }, backgroundHistory: [{ value: 'Former smoker' }], labOrders: [{ name: 'CBC', results: [{ name: 'Platelets', value: '80', unit: '10^9/L', dateTime: '2025-01-01' }] }] },
-  ]);
-  assert.equal(result.episodeCount, 2);
-  assert.match(result.summary, /Connected recorded story/);
+  try {
+    const result = await generateLongitudinalSummary([
+      { episode: { id: 'later-episode', startDate: '2026-02-01' }, notes: [{ content: ['x'.repeat(100000)] }] },
+      { episode: { id: 'earlier-episode', startDate: '2025-01-01' }, backgroundHistory: [{ value: 'Former smoker' }], labOrders: [{ name: 'CBC', results: [{ name: 'Platelets', value: '80', unit: '10^9/L', dateTime: '2025-01-01' }] }] },
+    ]);
+    assert.equal(result.episodeCount, 2);
+    assert.match(result.summary, /Connected recorded story/);
+  } finally {
+    if (previousLimit === undefined) delete process.env.NOTE_SYNTHESIS_CHARS;
+    else process.env.NOTE_SYNTHESIS_CHARS = previousLimit;
+  }
 });
 
 test('both provider failures produce an actionable error without a fabricated summary', async () => {

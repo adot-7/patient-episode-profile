@@ -464,7 +464,9 @@ test('background summary endpoint returns progress and a complete result on the 
 
 test('a complete summary job preserves a clinically important note beyond the old 200-header cap', async () => {
   const originalKey = process.env.BHARATCODE_API_KEY;
+  const originalLimit = process.env.NOTE_SYNTHESIS_CHARS;
   process.env.BHARATCODE_API_KEY = 'fixture-complete-job-key';
+  process.env.NOTE_SYNTHESIS_CHARS = '10000';
   const opened = new Set();
   globalThis.fetch = async (input, options = {}) => {
     const url = new URL(String(input));
@@ -511,5 +513,7 @@ test('a complete summary job preserves a clinically important note beyond the ol
   } finally {
     if (originalKey === undefined) delete process.env.BHARATCODE_API_KEY;
     else process.env.BHARATCODE_API_KEY = originalKey;
+    if (originalLimit === undefined) delete process.env.NOTE_SYNTHESIS_CHARS;
+    else process.env.NOTE_SYNTHESIS_CHARS = originalLimit;
   }
 });

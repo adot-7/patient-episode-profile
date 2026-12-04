@@ -4,7 +4,7 @@ import { generateEpisodeSummary } from '../server/ai.js';
 import { buildLocalEvidence } from '../server/localEvidence.js';
 
 const originalFetch = globalThis.fetch;
-const envKeys = ['AI_PROVIDER', 'AI_CACHE_MS', 'OLLAMA_MODEL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GEMINI_REASONING_EFFORT', 'GEMINI_LOCAL_FALLBACK', 'GEMINI_FACTS_FALLBACK'];
+const envKeys = ['AI_PROVIDER', 'AI_CACHE_MS', 'OLLAMA_MODEL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GEMINI_REASONING_EFFORT', 'GEMINI_LOCAL_FALLBACK', 'GEMINI_FACTS_FALLBACK', 'GEMINI_MIN_INTERVAL_MS', 'NOTE_SYNTHESIS_CHARS', 'NOTE_BATCH_CHARS'];
 let saved;
 const headings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
 const patient = {
@@ -32,6 +32,7 @@ beforeEach(() => {
   process.env.AI_CACHE_MS = '0';
   process.env.OLLAMA_MODEL = 'qwen2.5:7b';
   process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  process.env.GEMINI_MIN_INTERVAL_MS = '0';
   delete process.env.GEMINI_REASONING_EFFORT;
   process.env.GEMINI_LOCAL_FALLBACK = 'false';
   process.env.GEMINI_FACTS_FALLBACK = 'false';
@@ -257,6 +258,7 @@ test('Gemini keeps vital parameters out of investigation inputs and corrects a m
 test('Gemini processes every large-corpus passage and synthesizes only validated source-linked evidence', async () => {
   process.env.AI_PROVIDER = 'gemini';
   process.env.GEMINI_API_KEY = 'fixture-google-key';
+  process.env.NOTE_SYNTHESIS_CHARS = '10000';
   const source = { ...patient, notes: Array.from({ length: 40 }, (_, index) => ({
     noteIen: `source-${index}`, title: 'Clinical note', dateOfEntry: '2026-11-02',
     content: [index === 21 ? 'CEFTRIAXONE NOT ADMINISTERED; approval not given.' : 'Template field: Not entered. '.repeat(50)],
@@ -285,7 +287,7 @@ test('Gemini processes every large-corpus passage and synthesizes only validated
   };
   const result = await generateEpisodeSummary(source);
   assert.equal(submitted.size, 40);
-  assert.ok(maps > 1);
+  assert.ok(maps >= 1);
   assert.equal(syntheses, 1);
   assert.equal(result.inputCoverage.notes.extractionComplete, true);
   assert.equal(result.inputCoverage.notes.passagesSubmitted, 40);
@@ -296,6 +298,7 @@ test('an extraction outage returns incomplete source highlights without synthesi
   process.env.AI_PROVIDER = 'gemini';
   process.env.GEMINI_API_KEY = 'fixture-google-key';
   process.env.GEMINI_FACTS_FALLBACK = 'true';
+  process.env.NOTE_SYNTHESIS_CHARS = '10000';
   let calls = 0;
   globalThis.fetch = async (url, options) => {
     calls += 1;
@@ -327,4 +330,83 @@ test('an invented note citation triggers bounded correction and only supplied ID
   assert.equal(calls, 2);
   assert.doesNotMatch(result.summary, /Ninvented/);
   assert.ok(result.summary.includes(result.noteEvidence[0].evidenceId));
+});
+
+test('Gemini sends all 219 notes in one synthesis request when the source fits', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  let calls = 0;
+  globalThis.fetch = async (_url, options) => {
+    calls += 1;
+    const body = JSON.parse(options.body);
+    assert.equal(body.response_format.json_schema.name, 'clinical_summary');
+    const payload = JSON.parse(body.messages[1].content.split('\n\n').at(-1));
+    assert.equal(payload.notes.length, 219);
+    assert.match(payload.notes.at(-1).content, /NOT ADMINISTERED/);
+    const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.', item2: '' }])) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 154321, completion_tokens: 210 } }) };
+  };
+  const result = await generateEpisodeSummary({ ...patient, notes: Array.from({ length: 219 }, (_, index) => ({ noteIen: `${index}`, content: [index === 218 ? 'Medication NOT ADMINISTERED.' : 'Routine clinical observation. '.repeat(70)] })) });
+  assert.equal(calls, 1);
+  assert.equal(result.inputCoverage.notes.extractionBatchesTotal, 0);
+  assert.equal(result.usage.inputTokens, 154321);
+});
+
+test('Gemini uses the selected free-tier Flash model by default', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  delete process.env.GEMINI_MODEL;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'gemini-3.6-flash');
+    assert.equal(body.reasoning_effort, 'low');
+    const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.', item2: '' }])) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  assert.equal((await generateEpisodeSummary(patient)).model, 'gemini-3.6-flash');
+});
+
+test('Gemini waits for a per-minute quota reset and retries that request only', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  let calls = 0;
+  const started = Date.now();
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return { ok: false, status: 429, json: async () => ({ error: { message: 'Generate content requests per minute limit exceeded. Please retry in 0.001s.' } }) };
+    const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.', item2: '' }])) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  const result = await generateEpisodeSummary(patient);
+  assert.equal(result.provider, 'gemini');
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - started >= 5000);
+});
+
+test('a later batch failure preserves earlier validated extraction for a retry', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  process.env.AI_CACHE_MS = '300000';
+  process.env.NOTE_SYNTHESIS_CHARS = '1000';
+  process.env.NOTE_BATCH_CHARS = '3000';
+  const source = { ...patient, episode: { id: 'batch-cache-case' }, notes: Array.from({ length: 4 }, (_, index) => ({ noteIen: `note-${index}`, content: [`Evidence ${index}. ${'Recorded. '.repeat(200)}`] })) };
+  const attempts = new Map();
+  let failed = false;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (body.response_format.json_schema.name === 'clinical_summary') {
+      const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.', item2: '' }])) };
+      return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+    }
+    const { passages } = JSON.parse(body.messages[1].content.split('\n\n').at(-1));
+    const first = passages[0].id;
+    attempts.set(first, (attempts.get(first) || 0) + 1);
+    if (!failed && attempts.size === 2) { failed = true; return { ok: false, status: 503, json: async () => ({ error: { message: 'Temporary outage' } }) }; }
+    const content = { reviewedIds: passages.map((passage) => passage.id), selectedIds: [] };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  await assert.rejects(generateEpisodeSummary(source), /Temporary outage/);
+  const firstBatch = [...attempts.keys()][0];
+  await generateEpisodeSummary(source, { regenerate: true });
+  assert.equal(attempts.get(firstBatch), 1, 'The completed first batch should be reused rather than regenerated');
 });
