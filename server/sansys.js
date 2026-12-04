@@ -9,6 +9,7 @@ const MAX_CACHE_ENTRIES = 12;
 const DEFAULT_NOTE_DETAIL_LIMIT = 48;
 const MAX_NOTE_HEADERS = 200;
 const MAX_COMPLETE_NOTE_HEADERS = 10000;
+const NOTE_DETAIL_CONCURRENCY = Math.max(1, Math.min(16, Number(process.env.NOTE_DETAIL_CONCURRENCY || 8)));
 const shellCache = new Map();
 const patientCache = new Map();
 const episodeInflight = new Map();
@@ -405,8 +406,8 @@ async function fetchNotes(dfn, episode, detailLimit = DEFAULT_NOTE_DETAIL_LIMIT,
   const notes = [...indexNotes];
   let attemptedDetails = 0;
   onProgress({ stage: 'retrieving-notes', episodeId: episode.id, completed: 0, total: detailIndexes.length });
-  for (let offset = 0; offset < detailIndexes.length; offset += 4) {
-    const batchIndexes = detailIndexes.slice(offset, offset + 4);
+  for (let offset = 0; offset < detailIndexes.length; offset += NOTE_DETAIL_CONCURRENCY) {
+    const batchIndexes = detailIndexes.slice(offset, offset + NOTE_DETAIL_CONCURRENCY);
     const batch = await Promise.all(batchIndexes.map(async (noteIndex) => {
       const note = indexNotes[noteIndex];
       try {
@@ -416,7 +417,7 @@ async function fetchNotes(dfn, episode, detailLimit = DEFAULT_NOTE_DETAIL_LIMIT,
           if (!noteDetailInflight.has(key)) noteDetailInflight.set(key, requestJson('GET', `/clinical-notes/view/${encoded(note.noteIen)}`).then((result) => {
             if (result?.success === false) throw new SansysError('Sansys note-detail response reported failure.');
             if (!Array.isArray(dataOf(result)?.content)) throw new SansysError('Sansys note-detail response did not contain a recognized content array.');
-            return writeCache(noteDetailCache, key, result, 512);
+            return writeCache(noteDetailCache, key, result, 2048);
           }).finally(() => noteDetailInflight.delete(key)));
           detail = await noteDetailInflight.get(key);
         }

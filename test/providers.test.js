@@ -401,6 +401,21 @@ test('Gemini retries temporary high demand without resubmitting completed note b
   assert.equal(calls, 2);
 });
 
+test('Gemini daily free-tier quota is reported without pointless minute-level retries', async () => {
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'fixture-google-key';
+  process.env.GEMINI_MAX_503_RETRIES = '2';
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return { ok: false, status: 429, json: async () => ({ error: { message: 'You exceeded your current quota. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.6-flash, description: Generate content requests per day limit exceeded on Free Tier. Please retry in 15h21m11.2s.' } }) };
+  };
+  const started = Date.now();
+  await assert.rejects(generateEpisodeSummary(patient), (error) => error.reason === 'daily_quota' && error.status === 429);
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 3000);
+});
+
 test('an oversized Gemini input is rejected before any quota-consuming request', async () => {
   process.env.AI_PROVIDER = 'gemini';
   process.env.GEMINI_API_KEY = 'fixture-google-key';

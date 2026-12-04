@@ -290,7 +290,7 @@ test('complete note retrieval paginates past 200 and opens every note, including
   assert.equal(response.body.notes.length, 219);
   assert.equal(opened.size, 219);
   assert.ok(opened.has('N-21') && opened.has('N-218'));
-  assert.ok(maxActive <= 4);
+  assert.ok(maxActive <= 8);
   assert.equal(response.body.noteCoverage.sourceReportedTotal, 219);
   assert.equal(response.body.noteCoverage.loadedDetails, 219);
   assert.equal(response.body.noteCoverage.retrievalComplete, true);

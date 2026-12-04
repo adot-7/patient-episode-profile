@@ -149,6 +149,61 @@ This combines complete-corpus hierarchical summarization with patient/visit-scop
 
 `node test/liveNotePipeline.js` is an explicit live Gemini check using synthetic notes only. It forces batch extraction and checks that a medication non-administration statement outside the former sample positions survives with a valid source citation. It contacts the configured Gemini model, disables fallbacks, and fails clearly on provider outages; normal `npm test` remains offline. Canceling a browser summary request cancels its background job; an already-running source/provider request can finish, but cancellation stops later processing stages.
 
+### HTTPie: inspect visit timing and note coverage
+
+```sh
+PROFILE=https://patient-episode-profile.onrender.com
+SANSYS=http://182.70.249.137:5050
+DFN=081070175
+
+# The app's visit labels/types and computed date windows. admissionId is only
+# derived from the visit ID suffix; it is not a verified admission/transfer key.
+http --body GET "$PROFILE/api/patients/$DFN/shell" | jq -r '.episodes[] | [.id,.visitType,.label,.startDate,(.dateTo // "open"),.admissionId] | @tsv'
+
+# Compare the app's attributed meds and explain the inferred window for two visits.
+for VISIT in 1-19337733 1-19470351; do
+  http --body GET "$PROFILE/api/patients/$DFN" episodeId=="$VISIT" includeNoteDetails==false \
+    | jq '{episode:{id:.episode.id,type:.episode.visitType,start:.episode.dateFrom,end:.episode.dateTo},medicationCoverage,medications:[.medications[]?|{medication,startDate,stopDate,status}]}'
+done
+
+# Ask Sansys directly for each visit's medication rows, independently of our
+# attribution window. Compare the same order dates against the visit dates above.
+for VISIT in 1-19337733 1-19470351; do
+  http --body POST "$SANSYS/med/list?dfn=$DFN" dfn="$DFN" status=0 schedule_type=0 \
+    visit_id="$VISIT" from_date="" to_date="" \
+    | jq '{count:(.data.orders|length),orders:[.data.orders[]?|{medication_name,start_date,stop_date,status}]}'
+done
+
+# Sansys note index: total_records is the source total; limit/offset shows pages.
+VISIT=1-19470351
+http --body POST "$SANSYS/clinical-notes/list" patient_dfn="$DFN" duz:=1 \
+  limit:=25 offset:=0 date_from=2026-06-22 date_to="" search_text="" \
+  status_filter="" visit_id="$VISIT" \
+  | jq '{total_records,headers:[.data[]?|{note_ien,note_title,date_of_entry}]}'
+
+# Page 2 demonstrates source headers beyond the app's lightweight 200-header preview.
+http --body POST "$SANSYS/clinical-notes/list" patient_dfn="$DFN" duz:=1 \
+  limit:=25 offset:=200 date_from=2026-06-22 date_to="" search_text="" \
+  status_filter="" visit_id="$VISIT" \
+  | jq '{total_records,headers:[.data[]?|{note_ien,note_title,date_of_entry}]}'
+
+# Open a body using a note_ien from the index response (does not call Gemini).
+http --body GET "$SANSYS/clinical-notes/view/NOTE_IEN" \
+  | jq '{content:.data.content,patient_objects:.data.patient_objects}'
+```
+
+The profile visit window is an inferred fallback (`dateFrom` through the day before the next later same-type visit), not verified admission/discharge grouping. `medicationCoverage.association` discloses that limit. On the sampled `081070175` data, Sansys returned the same 15 med orders for both visits: 12 dated November and 3 undated. The June 3 visit window excluded the 12 November rows, while the June 22 visit was open-ended and retained them. That output does not prove either visit equals a whole hospitalization.
+
+For `PAT123456`, check note totals without generating a summary:
+
+```sh
+http --body GET "$PROFILE/api/patients/PAT123456/shell" \
+  | jq -r '.episodes[] | [.id,.visitType,.label,.startDate] | @tsv'
+http --body GET "$PROFILE/api/patients/PAT123456" episodeId==1-9013 \
+  includeNoteDetails==true noteDetailLimit==all \
+  | jq '{episodeId,noteCoverage,headers:(.notes|length),nonEmptyBodies:([.notes[]|select((.content|length)>0)]|length),bodyCharacters:([.notes[].content[]?]|join(" ")|length)}'
+```
+
 ### HTTPie: start a job, inspect progress, search sources
 
 With the profile server running at its default local address:

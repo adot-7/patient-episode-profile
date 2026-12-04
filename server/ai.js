@@ -156,7 +156,9 @@ function promptFor(patient, source) {
 }
 
 function providerError(provider, message, status = 502) {
-  const reason = /credit balance is too low|insufficient[_ ](?:credits|quota)|out of credits/i.test(message) ? 'insufficient_credits' : undefined;
+  const reason = /credit balance is too low|insufficient[_ ](?:credits|quota)|out of credits/i.test(message) ? 'insufficient_credits'
+    : /quota exceeded for metric:.*(?:requests|tokens)_per_day|requests per day limit exceeded/i.test(message) ? 'daily_quota'
+      : undefined;
   return Object.assign(new Error(`${provider}: ${message}`), { provider, status, reason });
 }
 
@@ -284,10 +286,13 @@ async function geminiRequestSlot(estimatedTokens, onProgress) {
 }
 
 function minuteLimitDelay(response, message, estimatedTokens) {
-  if (response.status !== 429 || !/per.minute|requests per minute|retry in/i.test(message)) return 0;
+  if (response.status !== 429 || /requests per day|tokens per day|(?:requests|tokens)_per_day/i.test(message)) return 0;
+  const isMinuteLimit = /requests per minute|tokens per minute|input_token_count.*limit|(?:requests|input_token_count)_per_minute/i.test(message);
+  if (!isMinuteLimit) return 0;
   const advertisedLimit = Number(message.match(/input_token_count,\s*limit:\s*(\d+)/i)?.[1]);
   if (advertisedLimit && estimatedTokens >= advertisedLimit) return 0;
-  const seconds = Number(message.match(/retry in\s+([\d.]+)\s*s/i)?.[1]);
+  const retry = message.match(/retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*([\d.]+)s/i);
+  const seconds = retry ? Number(retry[1] || 0) * 3600 + Number(retry[2] || 0) * 60 + Number(retry[3] || 0) : NaN;
   const retryAfter = Number(response.headers?.get?.('retry-after'));
   return Math.min(120000, Math.max(5000, Number.isFinite(seconds) ? Math.ceil(seconds * 1000) + 1000 : 0,
     Number.isFinite(retryAfter) ? retryAfter * 1000 : 0));
@@ -324,7 +329,7 @@ async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProg
         geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + delay);
         continue;
       }
-      if (response.status === 503 && attempt < Math.min(2, Math.max(0, Number(process.env.GEMINI_MAX_503_RETRIES ?? 2)))) {
+    if (response.status === 503 && attempt < Math.min(2, Math.max(0, Number(process.env.GEMINI_MAX_503_RETRIES ?? 2)))) {
         const backoff = Math.max(0, Number(process.env.GEMINI_503_BACKOFF_MS ?? 10000)) * (attempt + 1);
         geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + backoff);
         continue;
@@ -377,7 +382,7 @@ async function requestConfiguredProviders(prompt, maxTokens, headings, options =
       }
     } catch (error) {
       if (!options.sourcePatients?.length) throw error;
-      const fallback = { from: 'gemini', reason: error.code === 'UNSUPPORTED_AI_CLAIM' ? 'source check rejected the narrative' : error.reason === 'invalid_summary' ? 'summary format was incomplete' : 'provider was unavailable' };
+      const fallback = { from: 'gemini', reason: error.reason === 'daily_quota' ? 'Gemini free-tier daily request quota exhausted; wait for its daily reset or use a model/project with available quota' : error.status === 429 ? 'Gemini requests-per-minute or input-token throughput quota exhausted' : error.code === 'UNSUPPORTED_AI_CLAIM' ? 'source check rejected the narrative' : error.reason === 'invalid_summary' ? 'summary format was incomplete' : 'provider was unavailable' };
       if (process.env.GEMINI_LOCAL_FALLBACK === 'true') {
         try {
           const localEvidence = buildLocalEvidence(options.sourcePatients, headings);
@@ -475,7 +480,7 @@ function notePipelineFailure(error, patients, headings) {
   if (error.name === 'AbortError') throw error;
   if (providerMode() !== 'gemini' || process.env.GEMINI_FACTS_FALLBACK !== 'true') throw error;
   return { ...recordedEvidenceSummary(patients, headings),
-    fallback: { from: 'gemini', reason: error.status === 429 ? 'model rate/quota limit interrupted note processing' : error.status === 503 || error.message?.includes('HTTP 503') ? 'model high demand interrupted note processing' : error.status === 413 ? 'note packet exceeded the model throughput budget' : error.reason === 'invalid_summary' || error.status === 400 ? 'model rejected note-selection output' : 'note evidence processing did not complete' },
+    fallback: { from: 'gemini', reason: error.reason === 'daily_quota' ? 'Gemini free-tier daily request quota exhausted; wait for its daily reset or use a model/project with available quota' : error.status === 429 ? 'Gemini requests-per-minute or input-token throughput quota interrupted note processing' : error.status === 503 || error.message?.includes('HTTP 503') ? 'model high demand interrupted note processing' : error.status === 413 ? 'note packet exceeded the model throughput budget' : error.reason === 'invalid_summary' || error.status === 400 ? 'model rejected note-selection output' : 'note evidence processing did not complete' },
     inputCoverage: { notes: error.noteCoverage }, noteEvidence: [],
   };
 }
