@@ -30,6 +30,7 @@ test('monitoring permits qualified possible risks but rejects certain future out
   assert.ok(issues('Monitoring considerations', 'The patient will deteriorate.').some((issue) => /future outcomes/.test(issue)));
   assert.ok(issues('Monitoring considerations', 'Asthma may require ongoing monitoring.').some((issue) => /source event date/.test(issue)));
   assert.ok(issues('Monitoring considerations', 'Asthma could worsen based on a 2030-01-01 assessment.').some((issue) => /actual recorded event/.test(issue)));
+  assert.ok(issues('Monitoring considerations', '2026-11-02: Possible complications could occur.').some((issue) => /specific possible concern/.test(issue)));
   const source = { ...patient, allergies: { items: [{ allergy: 'Sulfonamide antibiotics', date: '2024-05-01' }] } };
   assert.ok(sourceClaimIssues([{ title: 'Monitoring considerations', items: ['Sulfoncamide antibiotic allergy on 2024-05-01 could affect future prescribing.'] }], [source]).some((issue) => /exact recorded allergen/.test(issue)));
   assert.deepEqual(sourceClaimIssues([{ title: 'Monitoring considerations', items: ['Sulfonamide antibiotics allergy recorded on 2024-05-01 could affect future prescribing.'] }], [source]), []);
