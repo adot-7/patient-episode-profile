@@ -52,6 +52,10 @@ The application has its own read-only Sansys adapter and does not require the di
 
 Open the app with `?dfn=<patient-id>` to prefill a patient from an EHR link, for example `?dfn=081070175`. Pass `&episodeId=<episode-id>` when the EHR already knows the selected episode, for example `?dfn=081070175&episodeId=1-19337733`. The app does not contain a patient-specific default.
 
+### Synthetic UI demo
+
+Open `https://patient-episode-profile.onrender.com/?dfn=DEMO-INPATIENT` to inspect the inpatient-first overview using a clearly labeled, entirely fictional patient with two inpatient visits and one outpatient follow-up. It includes date-stamped diagnoses, medication orders, a NOT ADMINISTERED note, lab/vital trends, and a dated allergy/history record. The demo route is served locally by the application and does not call Sansys. Summary generation, if the free-tier provider is available, uses only these synthetic records.
+
 ## AI episode summaries
 
 ### Local, no API credits

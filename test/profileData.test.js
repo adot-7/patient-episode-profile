@@ -36,6 +36,17 @@ test('repeated allergy records retain their dates and episode references for chr
   assert.deepEqual(profile.allergies[0].records, [{ episodeId: 'visit-early', date: '2025-01-02' }, { episodeId: 'visit-late', date: '2025-12-01' }]);
 });
 
+test('a patient-level allergy copied onto multiple visits is shown as one dated source record', () => {
+  const allergy = { allergy: 'Sulfonamide antibiotics', reaction: 'Rash', date: '2024-05-01', provenance: [{ sourceType: 'sansys-endpoint', endpoint: '/allergies/dashboard-list/:patientIen', path: 'data[0]', recordId: 'A-1' }] };
+  const profile = buildPatientProfile([
+    { patient: { episodeId: 'ip', episode: { id: 'ip', startDate: '2026-01-01' }, allergies: { items: [allergy] } } },
+    { patient: { episodeId: 'op', episode: { id: 'op', startDate: '2026-02-01' }, allergies: { items: [structuredClone(allergy)] } } },
+  ]);
+  assert.equal(profile.allergies[0].records.length, 1);
+  assert.equal(profile.allergies[0].records[0].episodeId, '');
+  assert.equal(profile.allergies[0].records[0].date, '2024-05-01');
+});
+
 test('vital metric series sorts Sansys day-month timestamps chronologically', () => {
   const profile = buildPatientProfile([{ patient: {
     episodeId: '2-3',

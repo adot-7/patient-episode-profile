@@ -8,7 +8,7 @@ import { episodeBrief, latestEpisodeId, latestEpisodeIds, compareEpisodes, episo
 
 const OVERVIEW = '__overview__';
 
-function GenerationSource({ state }) {
+function GenerationSource({ state, episodeNumbers = new Map() }) {
   if (!state?.model) {
     const progress = state?.progress;
     const labels = { queued: 'Waiting to prepare evidence', 'discovering-visits': 'Loading source visits', 'loading-visits': 'Retrieving selected visits', 'retrieving-notes': 'Retrieving all available note bodies', 'extracting-note-evidence': 'Processing all note passages in batches', 'reducing-note-evidence': 'Combining source-linked evidence', 'waiting-for-model-quota': 'Waiting for the model input quota to reset', synthesizing: 'Writing the clinical synthesis' };
@@ -22,13 +22,13 @@ function GenerationSource({ state }) {
     {notes && <>
       <p className="coverage-note">Retrieved {notes.uniqueFetchedBodies} distinct non-empty notes from {notes.retrievedHeaders} header entries; {notes.duplicateBodyInstances} repeated copies deduplicated. {notes.retrievalComplete ? 'All available in-scope headers and note details retrieved.' : 'Source retrieval is incomplete or unverified; this is a partial record.'}</p>
       {notes.extractionComplete ? <p className="coverage-note">{notes.mode === 'full-text' ? 'Full fetched note text supplied to synthesis.' : `${notes.passagesSubmitted} / ${notes.totalPassages} passages passed through extraction; ${notes.extractionBatchesCompleted} / ${notes.extractionBatchesTotal} batches completed.`} {notes.includedUniqueBodies} notes represented in final evidence · {notes.includedUniqueBodyChars.toLocaleString()} / {notes.availableUniqueBodyChars.toLocaleString()} source characters. {notes.mode !== 'full-text' ? `${notes.truncatedUniqueBodies} notes represented by excerpts; ${notes.omittedUniqueBodies} notes not selected for final synthesis. ` : ''}Retrieval and passage processing do not guarantee clinical completeness.</p> : <p className="coverage-note" role="status">Evidence processing stopped after {notes.extractionBatchesCompleted} / {notes.extractionBatchesTotal} batches and {notes.passagesSubmitted} / {notes.totalPassages} passages. No complete AI narrative was generated; the displayed source highlights use a separate extractive fallback.</p>}
-      {notes.visits?.some((visit) => visit.failedDetails || !visit.indexComplete) && <details><summary>Inspect source retrieval gaps</summary><ul>{notes.visits.filter((visit) => visit.failedDetails || !visit.indexComplete).map((visit) => <li key={visit.episodeId}>Visit {visit.episodeId}: index {visit.indexComplete ? 'complete' : visit.stopReason || 'unverified'}; {visit.failedDetails || 0} failed note details. {visit.failedNoteIds?.join(', ')}</li>)}</ul></details>}
+      {notes.visits?.some((visit) => visit.failedDetails || !visit.indexComplete) && <details><summary>Inspect source retrieval gaps</summary><ul>{notes.visits.filter((visit) => visit.failedDetails || !visit.indexComplete).map((visit) => <li key={visit.episodeId}>Episode {episodeNumbers.get(visit.episodeId) || '?'}: index {visit.indexComplete ? 'complete' : visit.stopReason || 'unverified'}; {visit.failedDetails || 0} failed note details. {visit.failedNoteIds?.join(', ')}</li>)}</ul></details>}
     </>}
-    <NoteEvidence evidence={state.noteEvidence} />
+    <NoteEvidence evidence={state.noteEvidence} episodeNumbers={episodeNumbers} />
   </>;
 }
 
-function NoteEvidence({ evidence = [] }) {
+function NoteEvidence({ evidence = [], episodeNumbers = new Map() }) {
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
   if (!evidence.length) return null;
@@ -37,7 +37,7 @@ function NoteEvidence({ evidence = [] }) {
     <summary>Inspect note evidence supplied to synthesis · {evidence.length} sources</summary>
     {expanded && <><label>Find source ID or text <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label><p className="coverage-note">Exact supplied text. An excerpt can omit other parts of the note. Source visit associations do not establish one continuous admission.</p>{visible.map((note) => <details key={note.evidenceId} id={note.evidenceId}>
       <summary>{note.evidenceId} · {note.title || 'Clinical note'} · {note.dateOfEntry || 'Date not recorded'} · source note {note.noteIen || 'ID not supplied'}</summary>
-      <p className="coverage-note">Visits: {note.sourceEpisodeIds.join(', ')} · {note.includedChars} / {note.sourceChars} source characters</p>
+      <p className="coverage-note">Visits: {note.sourceEpisodeIds.map((id) => `Episode ${episodeNumbers.get(id) || '?'}`).join(', ')} · {note.includedChars} / {note.sourceChars} source characters</p>
       {note.content ? <pre className="source-note-text">{note.content}</pre> : note.passages?.map((passage) => <div key={passage.id}><small>Source characters {passage.start}–{passage.end}</small><pre className="source-note-text">{passage.text}</pre></div>)}
     </details>)}</>}
   </details>;
@@ -226,7 +226,7 @@ function PatientHeading({ patient, dfn }) {
   const demographics = patient?.demographics || {};
   return <div className="patient-heading">
     <div className="patient-heading-main">
-      <div className="patient-name-row"><h1>{displayName(patient)}</h1></div>
+      <div className="patient-name-row"><h1>{displayName(patient)}</h1>{demographics.syntheticDemo && <StatusPill tone="blue">Fictional demo data</StatusPill>}</div>
       <div className="patient-demographics">
         <span><b>Patient ID</b> {demographics.uhid || dfn || '—'}</span>
         <span><b>Age / sex</b> {[demographics.age, demographics.sex].filter(Boolean).join(' / ') || '—'}</span>
@@ -305,7 +305,7 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
     </div>
     <Card title={longitudinal.provider === 'recorded' ? 'Recorded cross-episode highlights (AI unavailable)' : 'Longitudinal clinical summary'} eyebrow={longitudinal.provider === 'recorded' ? 'Source facts · across episodes' : 'AI synthesis · across episodes'} action={<button type="button" disabled={!records.length || synthesizing} onClick={onRegenerate}>{synthesizing ? 'Synthesizing…' : 'Regenerate'}</button>}>
       {longitudinal.error && <div className="error-banner" role="alert">{longitudinal.error}</div>}
-      <GenerationSource state={longitudinal} />
+      <GenerationSource state={longitudinal} episodeNumbers={episodeNumbers} />
       {longitudinal.summary ? <AiSummary summary={longitudinal.summary} exclude={['monitoring considerations', 'recorded background']} /> : <Empty>{synthesizing ? 'Connecting the clinical story across dated visit records…' : longitudinal.status === 'error' ? 'The longitudinal synthesis is unavailable. Dated source records remain available below.' : 'The AI longitudinal synthesis will appear after visit records finish loading.'}</Empty>}
       {longitudinal.coverage && <p className="coverage-note">Covered {longitudinal.coverage.summarizedEpisodes} of {longitudinal.coverage.requestedEpisodes} selected episodes. {longitudinal.coverage.failedEpisodes?.length > 0 ? `${longitudinal.coverage.failedEpisodes.length} episodes could not be loaded. ` : ''}{longitudinal.coverage.truncated ? 'Coverage is limited to the selected episodes (maximum 30 per synthesis). ' : ''}Note detail and prompt inputs are bounded; source records remain available below.</p>}
       {longitudinal.coverage?.noteDetailLimitPerEpisode === 'all' && <p className="coverage-note">All available note details were requested for each selected visit. Source failures, index limits and extraction gaps are reported above.</p>}
@@ -532,7 +532,7 @@ function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, epi
     </div>
     <Card title={aiState?.provider === 'recorded' ? 'Recorded episode highlights (AI unavailable)' : 'AI episode summary'} action={<button type="button" onClick={onRegenerate} disabled={aiLoading}>{aiLoading ? 'Generating…' : aiSummary ? 'Regenerate' : 'Generate summary'}</button>}>
       {aiError && <div className="error-banner" role="alert">{aiError}</div>}
-      <GenerationSource state={aiState} />
+      <GenerationSource state={aiState} episodeNumbers={new Map([[patient.episodeId, episodeNumber]])} />
       {aiSummary
         ? <AiSummary summary={aiSummary} />
         : <p className="empty-state">{aiLoading ? 'Generating this episode summary from its recorded data…' : aiError ? 'AI summary unavailable. Recorded episode facts are shown below.' : 'Historical episode summaries are generated only when requested. Recorded data is available below.'}</p>}

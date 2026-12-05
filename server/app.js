@@ -6,8 +6,17 @@ import { generateEpisodeSummary, generateLongitudinalSummary } from './ai.js';
 import { episodeBrief } from '../shared/episodeBrief.js';
 import { buildNoteCorpus, searchNoteCorpus } from './notePipeline.js';
 import { createSummaryJobs } from './summaryJobs.js';
+import { demoEpisodePatient, demoPatientShell, isDemoPatientDfn } from './demoPatient.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+function patientShell(dfn, episodeId = '') {
+  return isDemoPatientDfn(dfn) ? demoPatientShell(episodeId) : fetchPatientShell(dfn, episodeId);
+}
+
+function episodePatient(dfn, episodeId, options = {}) {
+  return isDemoPatientDfn(dfn) ? demoEpisodePatient(episodeId, options) : fetchEpisodePatient(dfn, episodeId, options);
+}
 
 function appMountPath() {
   const configured = String(process.env.APP_BASE_PATH || '/').trim();
@@ -32,14 +41,14 @@ export function createApp() {
   });
   app.get(`${apiPath}/patients/:dfn/shell`, async (req, res, next) => {
     try {
-      res.json(await fetchPatientShell(req.params.dfn, req.query.episodeId));
+      res.json(await patientShell(req.params.dfn, req.query.episodeId));
     } catch (error) {
       next(error);
     }
   });
   app.get(`${apiPath}/patients/:dfn`, async (req, res, next) => {
     try {
-      res.json(await fetchEpisodePatient(req.params.dfn, req.query.episodeId, {
+      res.json(await episodePatient(req.params.dfn, req.query.episodeId, {
         includeNoteDetails: req.query.includeNoteDetails !== 'false',
         noteDetailLimit: req.query.noteDetailLimit === 'all' ? 'all' : req.query.noteDetailLimit === undefined ? undefined : Math.max(0, Math.min(48, Number(req.query.noteDetailLimit) || 0)),
       }));
@@ -49,7 +58,7 @@ export function createApp() {
   });
   const longitudinal = async (dfn, body, onProgress = () => {}) => {
       onProgress({ stage: 'discovering-visits', completed: 0, total: 1 });
-      const shell = await fetchPatientShell(dfn);
+      const shell = await patientShell(dfn);
       const requestedIds = Array.isArray(body?.episodeIds)
         ? new Set(body.episodeIds.map((id) => String(id)))
         : null;
@@ -67,7 +76,7 @@ export function createApp() {
           const episode = selectedEpisodes[cursor];
           cursor += 1;
           try {
-            patients.push(await fetchEpisodePatient(dfn, episode.id, { includeNoteDetails: true, noteDetailLimit: 'all', onProgress }));
+            patients.push(await episodePatient(dfn, episode.id, { includeNoteDetails: true, noteDetailLimit: 'all', onProgress }));
           } catch (error) {
             if (error.name === 'AbortError') throw error;
             failures.push({ episodeId: episode.id, error: error.message || 'Episode data could not be loaded.' });
@@ -99,7 +108,7 @@ export function createApp() {
   };
   const episodeSummary = async (dfn, body, onProgress = () => {}) => {
     onProgress({ stage: 'discovering-visits', completed: 0, total: 1 });
-    const patient = await fetchEpisodePatient(dfn, body?.episodeId, { includeNoteDetails: true, noteDetailLimit: 'all', onProgress });
+    const patient = await episodePatient(dfn, body?.episodeId, { includeNoteDetails: true, noteDetailLimit: 'all', onProgress });
     return generateEpisodeSummary(patient, { regenerate: body?.regenerate === true, onProgress });
   };
   app.get(`${apiPath}/summary-jobs/:id`, (req, res) => {
@@ -115,7 +124,7 @@ export function createApp() {
   app.get(`${apiPath}/patients/:dfn/note-search`, async (req, res, next) => {
     try {
       if (!String(req.query.q || '').trim()) return res.status(400).json({ error: 'Provide a note-search query in q.' });
-      const patient = await fetchEpisodePatient(req.params.dfn, req.query.episodeId, { includeNoteDetails: true, noteDetailLimit: 'all' });
+      const patient = await episodePatient(req.params.dfn, req.query.episodeId, { includeNoteDetails: true, noteDetailLimit: 'all' });
       return res.json({ retrieval: 'BM25 lexical source retrieval', coverage: patient.noteCoverage, results: searchNoteCorpus(buildNoteCorpus([patient]), String(req.query.q), Number(req.query.limit) || 10) });
     } catch (error) { return next(error); }
   });

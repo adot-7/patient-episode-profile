@@ -129,6 +129,63 @@ test('profile API builds episodes from Sansys discovery and ignores invalid visi
   assert.equal(response.body.allergies.items[0].allergy, 'Example allergen');
 });
 
+test('synthetic DEMO-INPATIENT profile exposes three clearly marked visits without calling Sansys', async () => {
+  const app = createApp();
+  const shell = await request(app).get('/api/patients/DEMO-INPATIENT/shell');
+  assert.equal(shell.status, 200);
+  assert.equal(shell.body.demographics.syntheticDemo, true);
+  assert.deepEqual(shell.body.episodes.map((visit) => visit.id), ['demo-ip-001', 'demo-ip-002', 'demo-op-003']);
+  assert.deepEqual(shell.body.episodes.map((visit) => visit.visitType), ['inpatient', 'inpatient', 'outpatient']);
+  const headers = await request(app).get('/api/patients/DEMO-INPATIENT?episodeId=demo-ip-001&includeNoteDetails=false');
+  assert.equal(headers.status, 200);
+  assert.equal(headers.body.notes.length, 3);
+  assert.ok(headers.body.notes.every((note) => note.content.length === 0));
+  const detailed = await request(app).get('/api/patients/DEMO-INPATIENT?episodeId=demo-ip-001&includeNoteDetails=true&noteDetailLimit=all');
+  assert.equal(detailed.status, 200);
+  assert.equal(detailed.body.noteCoverage.retrievalComplete, true);
+  assert.ok(detailed.body.notes.some((note) => note.content.some((line) => /NOT ADMINISTERED/.test(line))));
+  assert.equal(fetchCalls.length, 0, 'The synthetic profile is isolated from Sansys network calls.');
+});
+
+test('synthetic demo overview completes the normal background summary route from all three visits', async () => {
+  const originalKey = process.env.BHARATCODE_API_KEY;
+  process.env.BHARATCODE_API_KEY = 'fixture-demo-key';
+  let modelCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /\/chat\/completions$/);
+    modelCalls += 1;
+    const prompt = JSON.parse(options.body).messages[1].content;
+    const input = JSON.parse(prompt.split('\n\n').at(-1));
+    const notePayload = JSON.parse(prompt.split('\n\n').at(-2));
+    assert.equal(input.length, 3);
+    assert.equal(notePayload.noteCoverage.uniqueFetchedBodies, 6);
+    assert.ok(notePayload.noteEvidence.some((note) => note.content?.includes('NOT ADMINISTERED')));
+    const headings = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
+    const sections = headings.map((title, index) => ({ title, items: [index === 0 ? 'Synthetic three-visit progression.' : 'Not recorded in supplied records.'] }));
+    return jsonResponse({ choices: [{ message: { content: JSON.stringify({ sections }) } }] });
+  };
+  try {
+    const app = createApp();
+    const start = await request(app).post('/api/patients/DEMO-INPATIENT/longitudinal-summary').send({ async: true });
+    assert.equal(start.status, 202);
+    let job;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      job = await request(app).get(`/api/summary-jobs/${start.body.jobId}`);
+      if (['completed', 'failed'].includes(job.body.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(job.body.status, 'completed');
+    assert.equal(job.body.result.provider, 'bharatcode');
+    assert.equal(job.body.result.episodeCount, 3);
+    assert.equal(job.body.result.inputCoverage.notes.retrievalComplete, true);
+    assert.match(job.body.result.summary, /Synthetic three-visit progression/);
+    assert.equal(modelCalls, 1);
+  } finally {
+    if (originalKey === undefined) delete process.env.BHARATCODE_API_KEY;
+    else process.env.BHARATCODE_API_KEY = originalKey;
+  }
+});
+
 test('profile API loads selected episode collections, notes, and source provenance', async () => {
   const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025');
   assert.equal(response.status, 200);

@@ -123,9 +123,12 @@ export function buildPatientProfile(episodeRecords) {
       if (!label) continue;
       const key = keyOf(label, allergy.reaction, allergy.symptoms);
       const item = allergies.get(key) || { ...allergy, episodes: [], records: [], provenance: [] };
-      if (episodeId && !item.episodes.includes(episodeId)) item.episodes.push(episodeId);
-      const allergyRecord = { episodeId, date: clean(allergy.date) };
-      if (!item.records.some((record) => record.episodeId === allergyRecord.episodeId && record.date === allergyRecord.date)) item.records.push(allergyRecord);
+      const sources = provenanceFor(allergy);
+      const sourceKey = sources.map((source) => JSON.stringify(source)).sort().join('|');
+      const sourceEpisodeId = sources.find((source) => source.episodeId)?.episodeId || (!sources.length ? episodeId : '');
+      if (sourceEpisodeId && !item.episodes.includes(sourceEpisodeId)) item.episodes.push(sourceEpisodeId);
+      const allergyRecord = { episodeId: sourceEpisodeId, date: clean(allergy.date), sourceKey };
+      if (!item.records.some((record) => record.date === allergyRecord.date && record.sourceKey === allergyRecord.sourceKey && (record.sourceKey || record.episodeId === allergyRecord.episodeId))) item.records.push(allergyRecord);
       item.provenance.push(...provenanceFor(allergy));
       allergies.set(key, item);
     }
@@ -184,7 +187,7 @@ export function buildPatientProfile(episodeRecords) {
     })).sort((a, b) => a.name.localeCompare(b.name)),
     allergies: [...allergies.values()].map((item) => ({
       ...item,
-      records: item.records.sort((left, right) => compareDateValues(left.date, right.date)),
+      records: item.records.sort((left, right) => compareDateValues(left.date, right.date)).map(({ episodeId, date }) => ({ episodeId, date })),
       episodes: [...item.episodes].sort((left, right) => {
         const leftDate = item.records.find((record) => record.episodeId === left)?.date || '';
         const rightDate = item.records.find((record) => record.episodeId === right)?.date || '';
