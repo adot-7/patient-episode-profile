@@ -23,6 +23,7 @@ export function mergeTimelineEvidence(records, evidence = []) {
     return { ...record, patient: { ...record.patient,
       diagnoses: unique([...(record.patient.diagnoses || []), ...(extra.diagnoses || [])], (item) => `${item.diagnosis}|${item.dateEntered}`),
       problems: unique([...(record.patient.problems || []), ...(extra.problems || [])], (item) => `${item.problem}|${item.dateOnset}|${item.status}`),
+      complaints: unique([...(record.patient.complaints || []), ...(extra.complaints || [])], (item) => `${item.name}|${item.date}|${item.type}`),
       medications: unique([...(record.patient.medications || []), ...(extra.medications || [])], (item) => `${item.medication}|${item.startDate}|${item.stopDate}|${item.status}|${item.schedule}|${item.route}`),
     } };
   });

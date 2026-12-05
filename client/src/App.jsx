@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchEpisode, fetchPatientShell, generateEpisodeSummary, generateLongitudinalSummary } from './api.js';
 import { buildPatientProfile, episodeReport, episodeSnapshot, shortDate, shortTimestamp, compareDateValues } from './profileData.js';
-import { displayClinicalText, formatUnitExponent } from './displayData.js';
+import { clinicalReadingText, displayClinicalText, formatUnitExponent, noteEvidenceIds } from './displayData.js';
+import { clinicianGlance } from './glanceData.js';
 import VitalsChart from './VitalsChart.jsx';
 import LabTrendChart from './LabTrendChart.jsx';
 import { isVitalMeasurementOrder, vitalParameterRows } from '../../shared/vitals.js';
@@ -40,6 +41,19 @@ function NoteEvidence({ evidence = [], episodeNumbers = new Map() }) {
       <p className="coverage-note">Visits: {note.sourceEpisodeIds.map((id) => `Episode ${episodeNumbers.get(id) || '?'}`).join(', ')} · {note.includedChars} / {note.sourceChars} source characters</p>
       {note.content ? <pre className="source-note-text">{note.content}</pre> : note.passages?.map((passage) => <div key={passage.id}><small>Source characters {passage.start}–{passage.end}</small><pre className="source-note-text">{passage.text}</pre></div>)}
     </details>)}</>}
+  </details>;
+}
+
+function NoteSourceLinks({ item, evidence = [], episodeNumbers = new Map() }) {
+  const ids = noteEvidenceIds(item);
+  if (!ids.length) return null;
+  const sources = ids.map((id) => evidence.find((note) => note.evidenceId === id)).filter(Boolean);
+  return <details className="summary-note-sources"><summary>View {sources.length ? `${sources.length} source note${sources.length === 1 ? '' : 's'}` : 'source reference'}</summary>
+    {sources.length ? sources.map((note) => <div key={note.evidenceId}>
+      <strong>{note.title || 'Clinical note'} · {shortTimestamp(note.dateOfEntry)} · {note.sourceEpisodeIds.map((id) => `Episode ${episodeNumbers.get(id) || '?'}`).join(', ')}</strong>
+      {note.content ? <pre className="source-note-text">{note.content}</pre> : note.passages?.map((passage) => <pre key={passage.id} className="source-note-text">{passage.text}</pre>)}
+      <small>Source ID: {note.evidenceId} · {note.noteIen || 'source note ID not supplied'}</small>
+    </div>) : <p>Source text is not available in this response; inspect the source-note panel.</p>}
   </details>;
 }
 
@@ -170,7 +184,7 @@ function StatusPill({ children, tone = 'neutral' }) {
 }
 
 function readableSourceLabel(value) {
-  const text = String(value || '').trim();
+  const text = clinicalReadingText(value);
   if (!text || text !== text.toLocaleUpperCase() || !/[A-Z]/.test(text)) return text;
   const sentenceCase = `${text[0]}${text.slice(1).toLocaleLowerCase()}`;
   const acronyms = { BP: 'BP', CBC: 'CBC', CT: 'CT', ECG: 'ECG', ER: 'ER', GCS: 'GCS', HIV: 'HIV', ICU: 'ICU', IM: 'IM', IP: 'IP', IV: 'IV', MRI: 'MRI', OP: 'OP', PPG: 'PPG', TB: 'TB', WBC: 'WBC' };
@@ -236,7 +250,42 @@ function PatientHeading({ patient, dfn }) {
   </div>;
 }
 
-function EpisodeDiagnoses({ records, episodeNumbers, onEpisode }) {
+function FactSource({ label, provenance = [], noteEvidence = [] }) {
+  const noteOnly = provenance.some((source) => source.sourceType === 'clinical-note') && !provenance.some((source) => source.sourceType === 'sansys-endpoint');
+  return <details className="fact-source"><summary>{noteOnly ? 'Clinical-note source · verify' : 'Source & coding'}</summary>
+    <p>Recorded wording: {label}</p>
+    <ul>{provenance.map((source, index) => {
+      const note = noteEvidence.find((item) => item.noteIen === source.noteIen);
+      return <li key={index}>{source.sourceType === 'clinical-note'
+        ? <>Clinical note · {source.noteTitle || note?.title || 'Untitled'} · {shortTimestamp(source.noteDate || note?.dateOfEntry)}{source.path ? ` · ${source.path}` : ''}{note?.content && <pre className="source-note-text">{note.content}</pre>}</>
+        : <>API record · {source.endpoint || 'endpoint not recorded'}{source.path ? ` · ${source.path}` : ''}</>}</li>;
+    })}</ul>
+  </details>;
+}
+
+function ClinicianGlance({ records, shell, episodeNumbers, onEpisode, noteEvidence = [], provider, noteStatus }) {
+  const { latest, presentations, recentLabs, latestOxygen, reviewOrders } = useMemo(() => clinicianGlance(records), [records]);
+  const allergy = shell?.allergies?.items?.[0];
+  const sourceKind = (fact) => fact.provenance?.some((source) => source.sourceType === 'clinical-note') && !fact.provenance?.some((source) => source.sourceType === 'sansys-endpoint') ? 'Clinical note · verify' : 'API record';
+  return <Card title="Clinician quick view" eyebrow="Recorded facts · select a row to inspect its visit" className="glance-card">
+    <p className="coverage-note">A fast starting point across visits. These are recorded facts and deterministic groupings, not an AI diagnosis or a statement about the patient’s current state. {noteStatus === 'error' ? 'Some note-derived facts may be unavailable; inspect source notes in the visit.' : noteStatus !== 'ready' ? 'Note-derived entries may appear after source-note retrieval.' : ''}</p>
+    <div className="glance-grid">
+      <section><h3>Latest recorded visit</h3>{latest ? <>
+        <button type="button" className="glance-fact" onClick={() => onEpisode(latest.episodeId)}><strong>{episodeName(episodeNumbers.get(latest.episodeId))} · {visitTypeName(latest.episode)}</strong><span>{shortTimestamp(episodeStartDateTime(latest.episode) || latest.episode?.startDate)}</span></button>
+        <p>Primary diagnosis: {latest.diagnoses?.find((item) => item.isPrimary) ? readableSourceLabel(latest.diagnoses.find((item) => item.isPrimary).diagnosis) : 'Not marked in source'}</p>
+      </> : <Empty>No visit records loaded.</Empty>}</section>
+      <section><h3>Presenting concerns</h3>{presentations.length ? <ul>{presentations.map((item, index) => <li key={`${item.episodeId}-${item.name}-${index}`}>
+        <button type="button" className="glance-fact" onClick={() => onEpisode(item.episodeId, { kind: 'complaint', name: item.name, date: item.date })}><strong>{readableSourceLabel(item.name)}</strong><span>{shortTimestamp(item.date)} · Episode {episodeNumbers.get(item.episodeId) || '?'}</span><small>{sourceKind(item)}</small></button>
+        <FactSource label={item.name} provenance={item.provenance} noteEvidence={noteEvidence} />
+      </li>)}</ul> : <Empty>None in structured records; notes may contain further presentation detail.</Empty>}</section>
+      <section><h3>Recent measured facts</h3>{[...recentLabs, ...(latestOxygen ? [latestOxygen] : [])].length ? <ul>{[...recentLabs, ...(latestOxygen ? [latestOxygen] : [])].map((reading, index) => <li key={`${reading.name}-${reading.dateTime}-${index}`}><button type="button" className="glance-fact" onClick={() => onEpisode(reading.episodeId)}><strong>{reading.name}: {reading.displayValue ?? reading.value} {formatUnitExponent(reading.unit)}</strong><span>{shortTimestamp(reading.dateTime)} · Episode {episodeNumbers.get(reading.episodeId) || '?'}</span><small>Measured result · open visit</small></button></li>)}</ul> : <Empty>No dated numerical results returned.</Empty>}</section>
+      <section><h3>Review before acting</h3>{allergy && <p><strong>Allergy recorded:</strong> {readableSourceLabel(allergy.allergy)}{allergy.reaction ? ` · ${allergy.reaction}` : ''}</p>}{reviewOrders.length ? <ul>{reviewOrders.map((item, index) => <li key={`${item.episodeId}-${item.medication}-${index}`}><button type="button" className="glance-fact" onClick={() => onEpisode(item.episodeId)}><strong>{readableSourceLabel(item.medication)}</strong><span>{item.status} order · {shortTimestamp(item.startDate)} · Episode {episodeNumbers.get(item.episodeId) || '?'}</span></button></li>)}</ul> : <p>No pending or unreleased orders in loaded visit windows.</p>}<small>An order does not confirm administration.</small></section>
+    </div>
+    <details className="glance-method"><summary>What is AI-generated here?</summary><p>This quick view, diagnosis/problem groups, orders, allergies, and graphs organize API records and explicitly extracted note facts. {provider === 'recorded' ? 'AI synthesis is unavailable; the summary shows recorded excerpts.' : provider ? 'AI writes the overall clinical story and possible-risk outlook, and synthesizes the investigation and medication narratives.' : 'The AI synthesis is still pending; the recorded-facts view does not depend on it.'} When AI runs, it also selects source passages if note text exceeds the model budget. A labelled chief-complaint line or structured note object can be shown with a clinical-note source; an arbitrary assessment is not automatically promoted to a confirmed diagnosis. Expand sources to check the exact text and dates.</p></details>
+  </Card>;
+}
+
+function EpisodeDiagnoses({ records, episodeNumbers, onEpisode, noteEvidence = [] }) {
   const episodes = [...records].sort((left, right) => compareEpisodes(left.patient.episode, right.patient.episode));
   const diagnosed = episodes.map((record) => ({
     ...record,
@@ -249,16 +298,16 @@ function EpisodeDiagnoses({ records, episodeNumbers, onEpisode }) {
     const unassigned = patient.unassignedMedicationOrders || [];
     return <article className={`episode-diagnosis-group episode-accent-${((number || 1) - 1) % 5}`} key={patient.episodeId}>
       <header className="episode-diagnosis-header">
-        <div><strong>{episodeName(number)} <StatusPill tone={patient.episode?.visitType === 'inpatient' ? 'blue' : 'gray'}>{visitTypeName(patient.episode)}</StatusPill></strong><span>{shortTimestamp(episodeStartDateTime(patient.episode) || patient.episode?.startDate)}{patient.episode?.label ? ` · ${readableSourceLabel(episodeLabel(patient.episode))}` : ''}</span></div>
+        <div><button type="button" className="episode-diagnosis-visit" onClick={() => onEpisode(patient.episodeId)}>{episodeName(number)} <StatusPill tone={patient.episode?.visitType === 'inpatient' ? 'blue' : 'gray'}>{visitTypeName(patient.episode)}</StatusPill><span className="visually-hidden"> · open visit</span></button><span>{shortTimestamp(episodeStartDateTime(patient.episode) || patient.episode?.startDate)}{patient.episode?.label ? ` · ${readableSourceLabel(episodeLabel(patient.episode))}` : ''}</span></div>
         <div className="episode-diagnosis-counts">{diagnoses.length > 0 && <StatusPill>{`${diagnoses.length} diagnoses`}</StatusPill>}{problems.length > 0 && <StatusPill tone="gray">{`${problems.length} problems`}</StatusPill>}</div>
       </header>
-      <div className="episode-diagnosis-facts">{diagnoses.length === 0 && problems.length === 0 && <p className="episode-no-diagnosis">No diagnosis or problem rows were returned for this visit.</p>}{diagnoses.map((diagnosis, index) => <button type="button" className="episode-diagnosis-link" key={`${diagnosis.diagnosis}-${index}`} onClick={() => onEpisode(patient.episodeId, { name: diagnosis.diagnosis, date: diagnosis.dateEntered })} title="Open this visit and focus this diagnosis">
-        <span><strong className="source-clinical-label">{readableSourceLabel(diagnosis.diagnosis)}</strong>{diagnosis.isPrimary && <StatusPill tone="blue">Primary</StatusPill>}</span>
-        <small>{diagnosis.dateEntered ? `Recorded ${shortTimestamp(diagnosis.dateEntered)}` : 'Diagnosis date not recorded'}</small>
-      </button>)}{problems.map((problem, index) => <div className="episode-problem-link" key={`${problem.problem}-${index}`}>
-        <span><strong className="source-clinical-label">{readableSourceLabel(problem.problem)}</strong>{problem.status && <StatusPill>{problem.status}</StatusPill>}</span>
-        <small>{problem.dateOnset ? `Onset recorded ${shortTimestamp(problem.dateOnset)}` : 'Onset date not recorded'} · onset is not a status-change date</small>
-      </div>)}</div>
+      <div className="episode-diagnosis-facts">{diagnoses.length === 0 && problems.length === 0 && <p className="episode-no-diagnosis">No diagnosis or problem rows were returned for this visit.</p>}{diagnoses.map((diagnosis, index) => <div className="episode-fact-wrapper" key={`${diagnosis.diagnosis}-${index}`}><button type="button" className="episode-diagnosis-link" onClick={() => onEpisode(patient.episodeId, { kind: 'diagnosis', name: diagnosis.diagnosis, date: diagnosis.dateEntered })} title="Open this visit and focus this diagnosis">
+         <span><strong className="source-clinical-label">{readableSourceLabel(diagnosis.diagnosis)}</strong>{diagnosis.isPrimary && <StatusPill tone="blue">Primary</StatusPill>}</span>
+         <small>{diagnosis.dateEntered ? `Recorded ${shortTimestamp(diagnosis.dateEntered)}` : 'Diagnosis date not recorded'}</small>
+      </button><FactSource label={diagnosis.diagnosis} provenance={diagnosis.provenance} noteEvidence={noteEvidence} /></div>)}{problems.map((problem, index) => <div className="episode-fact-wrapper" key={`${problem.problem}-${index}`}><button type="button" className="episode-problem-link" onClick={() => onEpisode(patient.episodeId, { kind: 'problem', name: problem.problem, date: problem.dateOnset })} title="Open this visit and focus this problem">
+         <span><strong className="source-clinical-label">{readableSourceLabel(problem.problem)}</strong>{problem.status && <StatusPill>{problem.status}</StatusPill>}</span>
+         <small>{problem.dateOnset ? `Onset recorded ${shortTimestamp(problem.dateOnset)}` : 'Onset date not recorded'} · onset is not a status-change date</small>
+      </button><FactSource label={problem.problem} provenance={problem.provenance} noteEvidence={noteEvidence} /></div>)}</div>
       <details className="episode-diagnosis-orders"><summary>{meds.length} medication orders overlapping this visit{unassigned.length ? ` · ${unassigned.length} unassigned source orders` : ''}</summary>
         <p className="coverage-note">{patient.medicationCoverage?.windowMeaning || 'Orders are grouped by dated visit overlap.'} Date proximity does not establish why an order was placed or confirm administration.</p>
         {meds.length > 0 && <ul>{meds.map((medication, index) => <li key={`${medication.medication}-${index}`}><strong className="source-clinical-label">{readableSourceLabel(medication.medication)}</strong> {medicationStatuses(medication).map((status) => <StatusPill key={status}>{status}</StatusPill>)}<small>{[medication.startDate && `Start ${shortTimestamp(medication.startDate)}`, medication.stopDate && `Stop ${shortTimestamp(medication.stopDate)}`].filter(Boolean).join(' · ') || 'Order dates not recorded'}{medication.indication ? ` · Source indication: ${readableSourceLabel(medication.indication)}` : ' · No explicit indication returned'}</small></li>)}</ul>}
@@ -266,7 +315,7 @@ function EpisodeDiagnoses({ records, episodeNumbers, onEpisode }) {
       </details>
     </article>;
   })}</div>;
-  return <Card title="Diagnoses by episode" eyebrow="Select a diagnosis to focus its source record and visit orders">
+  return <Card title="Diagnoses & problems by episode" eyebrow="Select a row to open and focus that record · source details expand separately">
     <p className="coverage-note">Source diagnoses are grouped under the visit where Sansys returned them. The number means chronological visit order, not a confirmed admission number.</p>
     {diagnosed.length ? renderVisits(diagnosed) : <Empty>No visit records are loaded.</Empty>}
   </Card>;
@@ -292,28 +341,29 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
     <div className="view-title-row">
        <div><h1>Patient overview</h1><p>{records.length} recorded visit{records.length === 1 ? '' : 's'}</p></div>
     </div>
+    <ClinicianGlance records={diagnosisRecords} shell={shell} episodeNumbers={episodeNumbers} onEpisode={onEpisode} noteEvidence={longitudinal.noteEvidence} provider={longitudinal.provider} noteStatus={longitudinal.status} />
     <Card title={longitudinal.provider === 'recorded' ? 'Recorded cross-episode highlights (AI unavailable)' : 'Longitudinal clinical summary'} eyebrow={longitudinal.provider === 'recorded' ? 'Source facts · across episodes' : 'AI synthesis · across episodes'} action={<button type="button" disabled={!records.length || synthesizing} onClick={onRegenerate}>{synthesizing ? 'Synthesizing…' : 'Regenerate'}</button>}>
       {longitudinal.error && <div className="error-banner" role="alert">{longitudinal.error}</div>}
       <GenerationSource state={longitudinal} episodeNumbers={episodeNumbers} />
-      {longitudinal.summary ? <AiSummary summary={longitudinal.summary} exclude={['monitoring considerations', 'recorded background', 'diagnoses by episode']} narrative={longitudinal.provider === 'gemini' || longitudinal.provider === 'anthropic' || longitudinal.provider === 'bharatcode'} episodeNumbers={episodeNumbers} /> : <Empty>{synthesizing ? 'Connecting the clinical story across dated visit records…' : longitudinal.status === 'error' ? 'The longitudinal synthesis is unavailable. Dated source records remain available below.' : 'The AI longitudinal synthesis will appear after visit records finish loading.'}</Empty>}
+      {longitudinal.summary ? <AiSummary summary={longitudinal.summary} exclude={['monitoring considerations', 'recorded background', 'diagnoses by episode']} narrative={longitudinal.provider === 'gemini' || longitudinal.provider === 'anthropic' || longitudinal.provider === 'bharatcode'} episodeNumbers={episodeNumbers} evidence={longitudinal.noteEvidence} onEpisode={onEpisode} /> : <Empty>{synthesizing ? 'Connecting the clinical story across dated visit records…' : longitudinal.status === 'error' ? 'The longitudinal synthesis is unavailable. Dated source records remain available below.' : 'The AI longitudinal synthesis will appear after visit records finish loading.'}</Empty>}
       {longitudinal.coverage && (longitudinal.coverage.failedEpisodes?.length || longitudinal.coverage.truncated) ? <p className="coverage-note">Covered {longitudinal.coverage.summarizedEpisodes} of {longitudinal.coverage.requestedEpisodes} selected visits. {longitudinal.coverage.failedEpisodes?.length ? `${longitudinal.coverage.failedEpisodes.length} visit records could not be loaded. ` : ''}{longitudinal.coverage.truncated ? 'Only the first 30 selected visits were included.' : ''}</p> : null}
       <NoteEvidence evidence={longitudinal.noteEvidence} episodeNumbers={episodeNumbers} />
     </Card>
-    <EpisodeDiagnoses records={diagnosisRecords} episodeNumbers={episodeNumbers} onEpisode={onEpisode} />
+    <EpisodeDiagnoses records={diagnosisRecords} episodeNumbers={episodeNumbers} onEpisode={onEpisode} noteEvidence={longitudinal.noteEvidence} />
     <div className="overview-brief-grid">
       <Card title="History & habits" eyebrow="Recorded background">
-        {history.length ? <ul className="history-timeline">{history.slice().sort((left, right) => compareDateValues(left.date, right.date)).map((item, index) => <li key={`${item.category}-${item.label}-${index}`}><time>{item.date ? shortTimestamp(item.date) : 'Date not recorded'}</time><div><strong>{item.category === 'Social history' ? 'Habits' : item.category === 'Family history' ? 'Related history' : item.category || 'History'}{item.label && !/^(social history|family history)$/i.test(item.label) ? ` · ${item.label}` : ''}</strong><span>{item.value}</span><small>{item.noteTitle}{item.episodeId ? ` · Episode ${episodeNumbers.get(item.episodeId) || '?'}` : ''}</small></div></li>)}</ul> : <Empty>No history or habits were found in the retrieved note details.</Empty>}
+         {history.length ? <ul className="history-timeline">{history.slice().sort((left, right) => compareDateValues(left.date, right.date)).map((item, index) => <li key={`${item.category}-${item.label}-${index}`}><time>{item.date ? shortTimestamp(item.date) : 'Date not recorded'}</time><div><strong>{item.category === 'Social history' ? 'Habits' : item.category === 'Family history' ? 'Related history' : item.category || 'History'}{item.label && !/^(social history|family history)$/i.test(item.label) ? ` · ${item.label}` : ''}</strong><span>{item.value}</span><small>{item.noteTitle}{item.episodeId && <> · <button type="button" className="text-link" onClick={() => onEpisode(item.episodeId)}>Episode {episodeNumbers.get(item.episodeId) || '?'}</button></>}</small></div></li>)}</ul> : <Empty>No history or habits were found in the retrieved note details.</Empty>}
       </Card>
       <section className="allergy-brief" aria-label="Recorded allergies">
         <h2>Allergy record</h2>
         {allergyEvents.length
-          ? <ol className="allergy-timeline">{allergyEvents.map((allergy, index) => <li key={`${allergy.allergy}-${allergy.recordEpisodeId}-${allergy.recordDate}-${index}`}><time>{allergy.recordDate ? `Recorded ${shortTimestamp(allergy.recordDate)}` : 'Record date not supplied'}</time><div><strong>{readableSourceLabel(allergy.allergy)}</strong>{allergy.reaction && <span>Reaction: {allergy.reaction}</span>}{allergy.symptoms && <span>Recorded symptoms: {allergy.symptoms}</span>}{allergy.recordEpisodeId && <small>Episode {episodeNumbers.get(allergy.recordEpisodeId) || '?'}</small>}</div></li>)}</ol>
+          ? <ol className="allergy-timeline">{allergyEvents.map((allergy, index) => <li key={`${allergy.allergy}-${allergy.recordEpisodeId}-${allergy.recordDate}-${index}`}><time>{allergy.recordDate ? `Recorded ${shortTimestamp(allergy.recordDate)}` : 'Record date not supplied'}</time><div><strong>{readableSourceLabel(allergy.allergy)}</strong>{allergy.reaction && <span>Reaction: {allergy.reaction}</span>}{allergy.symptoms && <span>Recorded symptoms: {allergy.symptoms}</span>}{allergy.recordEpisodeId && <small><button type="button" className="text-link" onClick={() => onEpisode(allergy.recordEpisodeId)}>Episode {episodeNumbers.get(allergy.recordEpisodeId) || '?'}</button></small>}</div></li>)}</ol>
           : <p>{shell?.allergies?.status || 'No allergy items returned.'}</p>}
       </section>
     </div>
     <Card title="Possible risk outlook & monitoring priorities" eyebrow={longitudinal.provider === 'recorded' ? 'Recorded review points · AI unavailable' : 'AI-generated possible concerns · clinician review'}>
       <p className="coverage-note">Possible concerns are hypotheses from historical records, not confirmed outcomes or an individualized risk score. The patient's current state is unknown.</p>
-      {longitudinal.summary ? <AiSummary summary={longitudinal.summary} only={['monitoring considerations']} episodeNumbers={episodeNumbers} /> : <Empty>{synthesizing ? 'Reviewing recorded conditions and trends…' : 'Monitoring considerations require the longitudinal AI synthesis.'}</Empty>}
+      {longitudinal.summary ? <AiSummary summary={longitudinal.summary} only={['monitoring considerations']} episodeNumbers={episodeNumbers} evidence={longitudinal.noteEvidence} onEpisode={onEpisode} /> : <Empty>{synthesizing ? 'Reviewing recorded conditions and trends…' : 'Monitoring considerations require the longitudinal AI synthesis.'}</Empty>}
     </Card>
     <LabResults records={records} episodeNumbers={episodeNumbers} />
     <Card title="Vital-sign trends" className="span-two">
@@ -324,7 +374,7 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
       <div className="overview-grid">
       <Card title="Conditions recorded">
         {visibleConditions.length ? <div className="condition-list">{visibleConditions.map((condition) => <article className="condition-row" key={`${condition.kind}-${condition.label}`}>
-          <div className="condition-main"><strong>{condition.label}</strong><div className="condition-meta"><span>{condition.kind}</span>{condition.primary && <StatusPill tone="blue">Primary</StatusPill>}{condition.statuses.map((status) => <StatusPill key={status}>{status}</StatusPill>)}</div></div>
+           <div className="condition-main"><strong>{readableSourceLabel(condition.label)}</strong><div className="condition-meta"><span>{condition.kind}</span>{condition.primary && <StatusPill tone="blue">Primary</StatusPill>}{condition.statuses.map((status) => <StatusPill key={status}>{status}</StatusPill>)}</div></div>
           <div className="condition-episodes">{condition.episodes.map((episode) => <button type="button" className="text-link" key={episode.id} onClick={() => onEpisode(episode.id)} title={episode.date || 'Visit date not recorded'}>Episode {episodeNumbers.get(episode.id) || '?'}</button>)}</div>
         </article>)}</div> : <Empty />}
          {conditions.length > visibleConditions.length && <details className="more-records"><summary>Show {conditions.length - visibleConditions.length} more recorded conditions</summary><div className="condition-list">{conditions.slice(visibleConditions.length).map((condition) => <article className="condition-row" key={`${condition.kind}-${condition.label}`}><div className="condition-main"><strong>{readableSourceLabel(condition.label)}</strong><div className="condition-meta"><span>{condition.kind}</span>{condition.statuses.map((status) => <StatusPill key={status}>{status}</StatusPill>)}</div></div><div className="condition-episodes">{condition.episodes.map((episode) => <button type="button" className="text-link" key={episode.id} onClick={() => onEpisode(episode.id)} title={episode.date || 'Visit date not recorded'}>Episode {episodeNumbers.get(episode.id) || '?'}</button>)}</div></article>)}</div></details>}
@@ -339,7 +389,7 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
             <td><div className="episode-chip-list">{medication.episodes.map((episode) => <button type="button" className="text-link" key={episode.id} onClick={() => onEpisode(episode.id)} title={episode.date || 'Visit date not recorded'}>Episode {episodeNumbers.get(episode.id) || '?'}</button>)}</div></td>
           </tr>)}</tbody>
         </table></div> : <Empty />}
-        {medications.length > visibleMedications.length && <details className="more-records"><summary>Show {medications.length - visibleMedications.length} more medication records</summary><div className="table-wrap"><table className="clinical-table"><thead><tr><th>Medication</th><th>Status</th><th>Schedule / course</th><th>Episodes</th></tr></thead><tbody>{medications.slice(visibleMedications.length).map((medication) => <tr key={`${medication.name}-${medication.route}`}><td><strong className="source-clinical-label">{readableSourceLabel(medication.name)}</strong>{medication.route && <small>{readableSourceLabel(medication.route)}</small>}</td><td>{medication.statuses.map((status) => <StatusPill key={status}>{status}</StatusPill>)}</td><td>{[...medication.schedules, ...medication.starts.map((date) => `Order starts ${shortTimestamp(date)}`), ...medication.stops.map((date) => `Order ends ${shortTimestamp(date)}`)].filter(Boolean).join(' · ') || 'Not recorded'}</td><td>{medication.episodes.map((episode) => `Episode ${episodeNumbers.get(episode.id) || '?'}`).join('; ')}</td></tr>)}</tbody></table></div></details>}
+        {medications.length > visibleMedications.length && <details className="more-records"><summary>Show {medications.length - visibleMedications.length} more medication records</summary><div className="table-wrap"><table className="clinical-table"><thead><tr><th>Medication</th><th>Status</th><th>Schedule / course</th><th>Episodes</th></tr></thead><tbody>{medications.slice(visibleMedications.length).map((medication) => <tr key={`${medication.name}-${medication.route}`}><td><strong className="source-clinical-label">{readableSourceLabel(medication.name)}</strong>{medication.route && <small>{readableSourceLabel(medication.route)}</small>}</td><td>{medication.statuses.map((status) => <StatusPill key={status}>{status}</StatusPill>)}</td><td>{[...medication.schedules, ...medication.starts.map((date) => `Order starts ${shortTimestamp(date)}`), ...medication.stops.map((date) => `Order ends ${shortTimestamp(date)}`)].filter(Boolean).join(' · ') || 'Not recorded'}</td><td>{medication.episodes.map((episode) => <button type="button" className="text-link" key={episode.id} onClick={() => onEpisode(episode.id)}>Episode {episodeNumbers.get(episode.id) || '?'}</button>)}</td></tr>)}</tbody></table></div></details>}
       </Card>
       {failedRecords.length > 0 && <Card title="Episodes not loaded" eyebrow="Data availability" className="span-two">
         {failedRecords.map((record) => <div className="load-failure" key={record.episode.id}><strong>{episodeLabel(record.episode)}</strong><span>{record.error}</span></div>)}
@@ -352,8 +402,9 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
 function DiagnosisCard({ patient, focusedDiagnosis }) {
   const diagnoses = patient.diagnoses || [];
   return <Card title="Diagnoses" eyebrow="Episode record">
-    {diagnoses.length ? <div className="fact-list">{diagnoses.map((diagnosis, index) => <article className={`fact-row ${focusedDiagnosis?.name === diagnosis.diagnosis && focusedDiagnosis.date === diagnosis.dateEntered ? 'diagnosis-focused' : ''}`} tabIndex={focusedDiagnosis?.name === diagnosis.diagnosis && focusedDiagnosis.date === diagnosis.dateEntered ? -1 : undefined} key={`${diagnosis.diagnosis}-${index}`}>
+    {diagnoses.length ? <div className="fact-list">{diagnoses.map((diagnosis, index) => <article className={`fact-row ${focusedDiagnosis?.kind === 'diagnosis' && focusedDiagnosis.name === diagnosis.diagnosis && focusedDiagnosis.date === diagnosis.dateEntered ? 'clinical-fact-focused' : ''}`} tabIndex={focusedDiagnosis?.kind === 'diagnosis' && focusedDiagnosis.name === diagnosis.diagnosis && focusedDiagnosis.date === diagnosis.dateEntered ? -1 : undefined} key={`${diagnosis.diagnosis}-${index}`}>
       <div><strong className="source-clinical-label">{readableSourceLabel(diagnosis.diagnosis)}</strong>{diagnosis.isPrimary && <StatusPill tone="blue">Primary</StatusPill>}<span>{diagnosis.type || ''} {diagnosis.dateEntered ? `· Recorded ${shortTimestamp(diagnosis.dateEntered)}` : '· Date not recorded'}</span></div>
+      <FactSource label={diagnosis.diagnosis} provenance={diagnosis.provenance} />
     </article>)}</div> : <Empty />}
   </Card>;
 }
@@ -424,12 +475,13 @@ function NotesCard({ notes, onLoadDetails, detailsLoading, detailsError }) {
   </details>;
 }
 
-function ProblemCard({ patient }) {
+function ProblemCard({ patient, focusedDiagnosis }) {
   const problems = patient.problems || [];
   return <Card title="Problem list" eyebrow="Recorded conditions">
-    {problems.length ? <div className="fact-list">{problems.map((problem, index) => <article className="fact-row" key={`${problem.problem}-${index}`}>
-      <div className="fact-row-top"><strong>{problem.problem}</strong><StatusPill tone={String(problem.status).toLowerCase() === 'active' ? 'green' : 'neutral'}>{problem.status}</StatusPill></div>
+    {problems.length ? <div className="fact-list">{problems.map((problem, index) => <article className={`fact-row ${focusedDiagnosis?.kind === 'problem' && focusedDiagnosis.name === problem.problem && focusedDiagnosis.date === problem.dateOnset ? 'clinical-fact-focused' : ''}`} tabIndex={focusedDiagnosis?.kind === 'problem' && focusedDiagnosis.name === problem.problem && focusedDiagnosis.date === problem.dateOnset ? -1 : undefined} key={`${problem.problem}-${index}`}>
+      <div className="fact-row-top"><strong>{readableSourceLabel(problem.problem)}</strong><StatusPill tone={String(problem.status).toLowerCase() === 'active' ? 'green' : 'neutral'}>{problem.status}</StatusPill></div>
       {problem.dateOnset && <small>Onset recorded: {problem.dateOnset}</small>}
+      <FactSource label={problem.problem} provenance={problem.provenance} />
     </article>)}</div> : <Empty />}
   </Card>;
 }
@@ -457,9 +509,15 @@ function cleanSummaryLine(value) {
     .trim();
 }
 
-function renderSummaryEmphasis(value) {
+function renderSummaryEmphasis(value, episodeNumbers, onEpisode) {
+  const idsByNumber = new Map([...episodeNumbers].map(([id, number]) => [number, id]));
+  const renderLinks = (part, index) => part.split(/(\bEpisode \d+\b)/g).map((text, partIndex) => {
+    const number = /^Episode (\d+)$/.exec(text);
+    const id = number && idsByNumber.get(Number(number[1]));
+    return id && onEpisode ? <button type="button" key={`${index}-${partIndex}`} className="inline-episode-link" onClick={() => onEpisode(id)} title={`Open ${text}`}>{text}</button> : text;
+  });
   return String(value).split(/(\*\*[^*]+\*\*)/g).map((part, index) => part.startsWith('**') && part.endsWith('**')
-    ? <strong key={index}>{part.slice(2, -2)}</strong> : part);
+    ? <strong key={index}>{renderLinks(part.slice(2, -2), index)}</strong> : <React.Fragment key={index}>{renderLinks(part, index)}</React.Fragment>);
 }
 
 function parseAiSummary(summary) {
@@ -489,14 +547,14 @@ function parseAiSummary(summary) {
   return sections;
 }
 
-function AiSummary({ summary, only, exclude = [], narrative = false, episodeNumbers = new Map() }) {
+function AiSummary({ summary, only, exclude = [], narrative = false, episodeNumbers = new Map(), evidence = [], onEpisode }) {
   const sections = parseAiSummary(summary).filter((section) => (!only || only.includes(section.title.toLowerCase())) && !exclude.includes(section.title.toLowerCase()));
   if (!sections.length) return <Empty>No supported information was generated for this section.</Empty>;
   return <div className="ai-summary-text">{sections.map((section) => <section className={`ai-summary-section summary-${section.title.toLowerCase().replace(/[^a-z]+/g, '-')}`} key={section.title}>
     <h3>{section.title}</h3>
     {narrative && section.title.toLowerCase() === 'overall clinical story'
-      ? <p className="clinical-story-paragraph">{renderSummaryEmphasis(section.items.map((item) => displayClinicalText(item, episodeNumbers)).join(' '))}</p>
-      : <ul>{section.items.map((item, index) => <li key={`${section.title}-${index}`}>{renderSummaryEmphasis(displayClinicalText(item, episodeNumbers))}</li>)}</ul>}
+      ? <><p className="clinical-story-paragraph">{renderSummaryEmphasis(section.items.map((item) => displayClinicalText(item, episodeNumbers)).join(' '), episodeNumbers, onEpisode)}</p>{section.items.map((item, index) => <NoteSourceLinks key={index} item={item} evidence={evidence} episodeNumbers={episodeNumbers} />)}</>
+      : <ul>{section.items.map((item, index) => <li key={`${section.title}-${index}`}>{renderSummaryEmphasis(displayClinicalText(item, episodeNumbers), episodeNumbers, onEpisode)}<NoteSourceLinks item={item} evidence={evidence} episodeNumbers={episodeNumbers} /></li>)}</ul>}
   </section>)}</div>;
 }
 
@@ -511,7 +569,7 @@ function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, epi
     if (!focusedDiagnosis || focusedDiagnosis.episodeId !== record.patient.episodeId || !recordsRef.current) return;
     recordsRef.current.open = true;
     const frame = requestAnimationFrame(() => {
-      const target = recordsRef.current?.querySelector('.diagnosis-focused');
+      const target = recordsRef.current?.querySelector('.clinical-fact-focused');
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
@@ -540,7 +598,7 @@ function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, epi
       {aiError && <div className="error-banner" role="alert">{aiError}</div>}
       <GenerationSource state={aiState} episodeNumbers={new Map([[patient.episodeId, episodeNumber]])} />
       {aiSummary
-        ? <AiSummary summary={aiSummary} episodeNumbers={episodeNumbers} />
+        ? <AiSummary summary={aiSummary} episodeNumbers={episodeNumbers} evidence={aiState?.noteEvidence} onEpisode={onEpisode} />
         : <p className="empty-state">{aiLoading ? 'Generating this episode summary from its recorded data…' : aiError ? 'AI summary unavailable. Recorded episode facts are shown below.' : 'Historical episode summaries are generated only when requested. Recorded data is available below.'}</p>}
       <NoteEvidence evidence={aiState?.noteEvidence} episodeNumbers={episodeNumbers} />
     </Card>
@@ -553,9 +611,9 @@ function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, epi
       <summary>Detailed episode records · {snapshot.diagnosisCount} diagnoses · {snapshot.medicationCount} medication entries · {snapshot.noteCount} notes</summary>
       <div className="overview-grid episode-record-grid">
          <DiagnosisCard patient={patient} focusedDiagnosis={focusedDiagnosis} />
-        <ProblemCard patient={patient} />
+         <ProblemCard patient={patient} focusedDiagnosis={focusedDiagnosis} />
         <Card title="Presenting complaints" eyebrow="Episode record">
-          {snapshot.complaints.length ? <ul className="clean-list">{(patient.complaints || []).map((complaint, index) => <li key={`${complaint.name}-${index}`}><strong>{complaint.name}</strong>{complaint.type && <span>{complaint.type}</span>}{complaint.remark && <p>{complaint.remark}</p>}{complaint.date && <small>{complaint.date}</small>}</li>)}</ul> : <Empty />}
+          {snapshot.complaints.length ? <ul className="clean-list">{(patient.complaints || []).map((complaint, index) => <li className={focusedDiagnosis?.kind === 'complaint' && focusedDiagnosis.name === complaint.name && focusedDiagnosis.date === complaint.date ? 'clinical-fact-focused' : ''} tabIndex={focusedDiagnosis?.kind === 'complaint' && focusedDiagnosis.name === complaint.name && focusedDiagnosis.date === complaint.date ? -1 : undefined} key={`${complaint.name}-${index}`}><strong>{readableSourceLabel(complaint.name)}</strong>{complaint.type && <span>{complaint.type}</span>}{complaint.remark && <p>{complaint.remark}</p>}{complaint.date && <small>{shortTimestamp(complaint.date)}</small>}<FactSource label={complaint.name} provenance={complaint.provenance} noteEvidence={aiState?.noteEvidence} /></li>)}</ul> : <Empty />}
         </Card>
       <OrderCard title="Laboratory orders" items={(patient.labOrders || []).filter((order) => !isVitalMeasurementOrder(order))} labelKey="name" dateKey="orderDateTime" />
       <OrderCard title="Radiology orders" items={patient.radOrders} labelKey="procedure" dateKey="dateTime" />
@@ -811,10 +869,10 @@ export default function App() {
           </aside>
           <section className="profile-content" aria-live="polite">
                {selectedEpisode === OVERVIEW ? <PatientOverview shell={shell} records={successfulRecords} profile={profile} failedRecords={failedRecords} episodeNumbers={episodeNumbers} onEpisode={(episodeId, diagnosis) => { setFocusedDiagnosis(diagnosis ? { ...diagnosis, episodeId } : null); setSelectedEpisode(episodeId); }} longitudinal={longitudinal} onRegenerate={() => createLongitudinalSummary(loadedDfn, successfulRecords.map((record) => record.episode.id), true)} />
-                : selectedRecord ? <EpisodeView key={`${loadedDfn}:${selectedRecord.patient.episodeId}`} record={selectedRecord} dfn={loadedDfn} aiState={aiSummaries[selectedRecord.patient.episodeId]} onRegenerate={() => regenerateEpisodeSummary(loadedDfn, selectedRecord.patient.episodeId)} medicationVisits={medicationVisits} episodeNumber={episodeNumbers.get(selectedRecord.patient.episodeId)} episodeNumbers={episodeNumbers} onEpisode={(episodeId) => { setFocusedDiagnosis(null); setSelectedEpisode(episodeId); }} focusedDiagnosis={focusedDiagnosis} />
+                : selectedRecord ? <EpisodeView key={`${loadedDfn}:${selectedRecord.patient.episodeId}`} record={mergeTimelineEvidence([selectedRecord], longitudinal.timelineEvidence)[0]} dfn={loadedDfn} aiState={aiSummaries[selectedRecord.patient.episodeId]} onRegenerate={() => regenerateEpisodeSummary(loadedDfn, selectedRecord.patient.episodeId)} medicationVisits={medicationVisits} episodeNumber={episodeNumbers.get(selectedRecord.patient.episodeId)} episodeNumbers={episodeNumbers} onEpisode={(episodeId) => { setFocusedDiagnosis(null); setSelectedEpisode(episodeId); }} focusedDiagnosis={focusedDiagnosis} />
                 : selectedFailure ? <div className="error-banner episode-failure-view"><strong>Episode unavailable</strong><span>{selectedFailure.error}</span></div>
                 : <div className="episode-pending"><span className="loading-spinner" /><strong>Loading episode summary…</strong><span>Episode records may take a short time to retrieve.</span></div>}
-            <ProvenanceAppendix records={successfulRecords} />
+            <ProvenanceAppendix records={mergeTimelineEvidence(successfulRecords, longitudinal.timelineEvidence)} />
           </section>
         </div>
       </>}

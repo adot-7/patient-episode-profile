@@ -96,7 +96,7 @@ export function createApp() {
         ...generated,
         backgroundHistory,
         episodeBriefs: patients.map((patient) => ({ episodeId: patient.episodeId, ...episodeBrief(patient) })),
-        timelineEvidence: patients.map((patient) => ({ episodeId: patient.episodeId, diagnoses: patient.diagnoses.slice(0, 100), problems: patient.problems.slice(0, 100), medications: patient.medications.filter((item) => item.needsVerification || item.provenance?.some((source) => source.sourceType === 'clinical-note')).slice(0, 64) })),
+        timelineEvidence: patients.map((patient) => ({ episodeId: patient.episodeId, diagnoses: patient.diagnoses.slice(0, 100), problems: patient.problems.slice(0, 100), complaints: patient.complaints.slice(0, 100), medications: patient.medications.filter((item) => item.needsVerification || item.provenance?.some((source) => source.sourceType === 'clinical-note')).slice(0, 64) })),
         coverage: {
           requestedEpisodes: selectedEpisodes.length,
           summarizedEpisodes: patients.length,

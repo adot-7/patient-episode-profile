@@ -5,8 +5,18 @@ export function formatUnitExponent(value) {
   return String(value ?? '').replace(/\^([+-]?\d+)/g, (_, exponent) => [...exponent].map((character) => superscript[character]).join(''));
 }
 
+export function noteEvidenceIds(value) {
+  return [...new Set([...String(value ?? '').matchAll(/\[(N[a-f0-9]{12})\]/gi)].map((match) => match[1]))];
+}
+
+export function clinicalReadingText(value) {
+  return String(value ?? '').replace(/\s*\[N[a-f0-9]{12}\]/gi, '')
+    .replace(/\s*\(([A-Z]\d{2}(?:\.[A-Z0-9]{1,4})?)\)/gi, '')
+    .replace(/\s{2,}/g, ' ').trim();
+}
+
 export function displayClinicalText(value, episodeNumbers = new Map()) {
-  let text = String(value || '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => shortDate(date))
+  let text = clinicalReadingText(value).replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => shortDate(date))
     .replace(/\bstartDate\b/g, 'order start').replace(/\bstopDate\b/g, 'order end');
   for (const [id, number] of episodeNumbers) {
     const escaped = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

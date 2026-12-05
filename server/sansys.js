@@ -476,11 +476,11 @@ async function fetchNotes(dfn, episode, detailLimit = DEFAULT_NOTE_DETAIL_LIMIT,
   } };
 }
 
-function extractBackgroundHistory(notes) {
+export function extractBackgroundHistory(notes) {
   const entries = [];
   const seen = new Set();
   for (const note of notes || []) {
-    for (const line of note.content || []) {
+    for (const [lineIndex, line] of (note.content || []).entries()) {
       const text = clean(line);
       const separator = text.indexOf(':');
       const label = (separator > 0 ? text.slice(0, separator) : text).trim();
@@ -497,6 +497,7 @@ function extractBackgroundHistory(notes) {
         date: note.dateOfEntry || '',
         noteTitle: note.title || 'Clinical note',
         episodeId: note.episodeId || '',
+        provenance: [noteProvenance({ note_ien: note.noteIen, note_title: note.title, date_of_entry: note.dateOfEntry }, `data.content[${lineIndex}]`)],
         needsVerification: true,
       };
       const key = JSON.stringify(item);
@@ -519,7 +520,7 @@ function factKey(type, item) {
   return [item.dateTime, ...(item.measurements || []).map((measurement) => `${measurement.name}:${measurement.value}`)].map(clean).join('|').toLowerCase();
 }
 
-function mergeFacts(endpointFacts, noteFacts, type) {
+export function mergeFacts(endpointFacts, noteFacts, type) {
   const result = [];
   const indexes = new Map();
   for (const fact of [...endpointFacts, ...noteFacts]) {
@@ -527,7 +528,7 @@ function mergeFacts(endpointFacts, noteFacts, type) {
     if (!key.replaceAll('|', '')) continue;
     if (!indexes.has(key)) {
       indexes.set(key, result.length);
-      result.push(fact);
+      result.push({ ...fact, needsVerification: (fact.provenance || []).some((source) => source.sourceType === 'clinical-note') && !(fact.provenance || []).some((source) => source.sourceType === 'sansys-endpoint') });
       continue;
     }
     const index = indexes.get(key);
@@ -549,10 +550,15 @@ function mergeFacts(endpointFacts, noteFacts, type) {
   return result;
 }
 
-function factsFromNotes(notes) {
+export function factsFromNotes(notes) {
   const facts = { diagnoses: [], problems: [], complaints: [], medications: [], labOrders: [], radOrders: [], allergies: [], vitals: [] };
   for (const note of notes) {
     const objects = note.patientObjects || {};
+    for (const [lineIndex, line] of (note.content || []).entries()) {
+      const match = clean(line).match(/^(?:chief|presenting) complaint:\s*(.+)$/i);
+      if (!match || /^(?:none|not recorded|not documented|n\/?a)$/i.test(match[1])) continue;
+      facts.complaints.push({ name: match[1], type: 'Chief Complaint', remark: '', date: note.dateOfEntry || '', provenance: [noteProvenance({ note_ien: note.noteIen, note_title: note.title, date_of_entry: note.dateOfEntry }, `data.content[${lineIndex}]`)], needsVerification: true });
+    }
     const noteFact = (field, index) => noteProvenance({
       note_ien: note.noteIen,
       note_title: note.title,

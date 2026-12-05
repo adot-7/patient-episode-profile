@@ -144,6 +144,21 @@ test('synthetic DEMO-INPATIENT profile exposes three clearly marked visits witho
   assert.equal(detailed.status, 200);
   assert.equal(detailed.body.noteCoverage.retrievalComplete, true);
   assert.ok(detailed.body.notes.some((note) => note.content.some((line) => /NOT ADMINISTERED/.test(line))));
+  const beforeNotes = await request(app).get('/api/patients/DEMO-INPATIENT?episodeId=demo-ip-002&includeNoteDetails=false');
+  assert.ok(!beforeNotes.body.complaints.some((item) => item.name === 'Chest tightness'));
+  assert.ok(!beforeNotes.body.diagnoses.some((item) => item.diagnosis === 'Bronchospasm'));
+  const withNotes = await request(app).get('/api/patients/DEMO-INPATIENT?episodeId=demo-ip-002&noteDetailLimit=all');
+  const complaint = withNotes.body.complaints.find((item) => item.name === 'Chest tightness');
+  const diagnosis = withNotes.body.diagnoses.find((item) => item.diagnosis === 'Bronchospasm');
+  assert.equal(complaint.type, 'Chief Complaint');
+  assert.equal(complaint.needsVerification, true);
+  assert.equal(complaint.provenance[0].path, 'data.content[0]');
+  assert.equal(complaint.provenance[0].noteTitle, 'Synthetic return-visit assessment');
+  assert.equal(diagnosis.isPrimary, false);
+  assert.equal(diagnosis.needsVerification, true);
+  assert.equal(diagnosis.provenance[0].path, 'data.patient_objects.diagnoses[0]');
+  assert.ok(withNotes.body.notes[0].content.includes('Chief complaint: Chest tightness'));
+  assert.ok(!withNotes.body.medications.some((item) => item.medication === 'Bronchospasm'));
   assert.equal(fetchCalls.length, 0, 'The synthetic profile is isolated from Sansys network calls.');
 });
 
@@ -178,6 +193,9 @@ test('synthetic demo overview completes the normal background summary route from
     assert.equal(job.body.result.provider, 'bharatcode');
     assert.equal(job.body.result.episodeCount, 3);
     assert.equal(job.body.result.inputCoverage.notes.retrievalComplete, true);
+    const evidence = job.body.result.timelineEvidence.find((item) => item.episodeId === 'demo-ip-002');
+    assert.ok(evidence.complaints.some((item) => item.name === 'Chest tightness' && item.provenance[0].sourceType === 'clinical-note'));
+    assert.ok(evidence.diagnoses.some((item) => item.diagnosis === 'Bronchospasm' && item.provenance[0].sourceType === 'clinical-note'));
     assert.match(job.body.result.summary, /Synthetic three-visit progression/);
     assert.equal(modelCalls, 1);
   } finally {

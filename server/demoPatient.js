@@ -1,3 +1,5 @@
+import { extractBackgroundHistory, factsFromNotes, mergeFacts } from './sansys.js';
+
 const DEMO_DFN = 'DEMO-INPATIENT';
 const demoEpisodes = [
   { id: 'demo-ip-001', label: '05 MAR, 2026 08:15 - DEMO MEDICAL ICU', visitType: 'inpatient', startDate: '2026-03-05', startDateTime: '2026-03-05T08:15', startPrecision: 'minute', dateFrom: '2026-03-05', dateTo: '2026-03-11', admissionId: 'demo-ip-001', admissionIen: 'demo-ip-001' },
@@ -9,10 +11,10 @@ function provenance(endpoint, recordId) {
   return [{ sourceType: 'sansys-endpoint', endpoint, recordId: String(recordId), needsVerification: false }];
 }
 
-function note(noteIen, title, dateOfEntry, content, author = 'Synthetic demo record') {
+function note(noteIen, title, dateOfEntry, content, author = 'Synthetic demo record', patientObjects = {}) {
   return {
     noteIen, title, dateOfEntry, author, status: 'COMPLETED', content,
-    episodeId: '', patientObjects: {},
+    episodeId: '', patientObjects,
     provenance: [{ sourceType: 'clinical-note', endpoint: `/clinical-notes/view/${noteIen}`, path: 'data.content', noteIen, noteTitle: title, noteDate: dateOfEntry }],
     needsVerification: false,
   };
@@ -54,7 +56,7 @@ const fixtureRecords = [
         'Plan: Reassess respiratory symptoms at the next visit.',
       ]),
     ],
-    backgroundHistory: [{ category: 'Social history', label: 'Smoking history', value: 'Former smoker; quit in 2018', date: '2026-03-05 09:00', noteTitle: 'Synthetic admission assessment', episodeId: 'demo-ip-001' }],
+    backgroundHistory: [],
   },
   {
     diagnoses: [
@@ -74,9 +76,11 @@ const fixtureRecords = [
     vitals: [{ dateTime: '2026-03-12 09:45', measurements: [{ name: 'Oxygen saturation', value: '93', unit: '%' }, { name: 'Pulse', value: '104', unit: '/min' }], provenance: provenance('/vitals/dash/load', 'DEMO-VITAL-3') }],
     notes: [
       note('DEMO-NOTE-201', 'Synthetic return-visit assessment', '2026-03-12 10:15', [
+        'Chief complaint: Chest tightness',
+        'Diagnosis: Bronchospasm.',
         'Assessment: Returned with shortness of breath; acute hypoxemia recorded.',
         'Recorded history: Prior visit for community-acquired pneumonia on 2026-03-05.',
-      ]),
+      ], 'Synthetic demo record', { diagnoses: [{ diagnosis: 'Bronchospasm', isPrimary: false, type: 'Clinical note diagnosis', dateEntered: '2026-03-12 10:15' }] }),
       note('DEMO-NOTE-202', 'Synthetic medication status note', '2026-03-12 12:00', [
         'Plan: Prednisolone order is PENDING; the record does not confirm administration.',
         'Plan: Follow respiratory symptoms and oxygen saturation.',
@@ -99,7 +103,7 @@ const fixtureRecords = [
       'Assessment: Oxygen saturation 97% on room air was recorded.',
       'Smoking history: Former smoker; quit in 2018.',
     ])],
-    backgroundHistory: [{ category: 'Social history', label: 'Smoking history', value: 'Former smoker; quit in 2018', date: '2026-03-25 10:25', noteTitle: 'Synthetic outpatient follow-up', episodeId: 'demo-op-003' }],
+    backgroundHistory: [],
   },
 ];
 
@@ -128,9 +132,10 @@ export function demoEpisodePatient(requestedEpisodeId, options = {}) {
   const source = fixtureRecords[index];
   const headers = structuredClone(source.notes).map((item) => ({ ...item, episodeId: episode.id }));
   const requested = options.noteDetailLimit === 'all' ? headers.length : Math.max(0, Math.min(headers.length, Number(options.noteDetailLimit ?? 0) || 0));
-  const notes = headers.map((item, noteIndex) => ({ ...item, content: options.includeNoteDetails !== false && noteIndex < requested ? item.content : [], detailStatus: options.includeNoteDetails === false ? 'not-requested' : noteIndex < requested ? 'loaded' : 'not-requested' }));
+  const notes = headers.map((item, noteIndex) => ({ ...item, content: options.includeNoteDetails !== false && noteIndex < requested ? item.content : [], patientObjects: options.includeNoteDetails !== false && noteIndex < requested ? item.patientObjects : {}, detailStatus: options.includeNoteDetails === false ? 'not-requested' : noteIndex < requested ? 'loaded' : 'not-requested' }));
   options.onProgress?.({ stage: 'retrieving-notes', episodeId: episode.id, completed: requested, total: requested });
   const medications = structuredClone(source.medications).map((item) => ({ ...item, needsVerification: false }));
+  const noteFacts = factsFromNotes(notes);
   const labOrders = structuredClone(source.labOrders);
   const allergies = structuredClone(demoPatientShell().allergies);
   const noteCoverage = {
@@ -148,9 +153,9 @@ export function demoEpisodePatient(requestedEpisodeId, options = {}) {
     episode,
     notes,
     noteCoverage,
-    diagnoses: structuredClone(source.diagnoses),
+    diagnoses: mergeFacts(structuredClone(source.diagnoses), noteFacts.diagnoses, 'diagnoses'),
     problems: structuredClone(source.problems),
-    complaints: structuredClone(source.complaints),
+    complaints: mergeFacts(structuredClone(source.complaints), noteFacts.complaints, 'complaints'),
     medications,
     unassignedMedicationOrders: [],
     medicationCoverage: { returnedOrders: medications.length, matchedDatedWindow: medications.length, undatedOrders: 0, excludedOutsideWindow: 0, unassignedOrders: 0, laterOrdersOnOpenVisit: 0, openEndedWindow: !episode.dateTo, visitType: episode.visitType, association: 'Synthetic demo fixture; medication rows are orders, not confirmed administration.' },
@@ -160,6 +165,6 @@ export function demoEpisodePatient(requestedEpisodeId, options = {}) {
     labOrders,
     radOrders: structuredClone(source.radOrders),
     vitals: structuredClone(source.vitals),
-    backgroundHistory: options.includeNoteDetails === false ? [] : structuredClone(source.backgroundHistory),
+    backgroundHistory: extractBackgroundHistory(notes),
   });
 }

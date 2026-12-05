@@ -5,7 +5,7 @@ import { buildPatientProfile, episodeReport, episodeSnapshot } from '../client/s
 import { sourceClaimIssues } from '../server/sourceChecks.js';
 import { buildLocalEvidence, recordedEvidenceSummary } from '../server/localEvidence.js';
 import { prepareLabSeries } from '../client/src/chartData.js';
-import { displayClinicalText, formatUnitExponent } from '../client/src/displayData.js';
+import { clinicalReadingText, displayClinicalText, formatUnitExponent, noteEvidenceIds } from '../client/src/displayData.js';
 
 const headings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
 const patient = {
@@ -50,6 +50,9 @@ test('lab series retains same-time source results, distinct units and their reco
   assert.deepEqual(series.slice(1).map((point) => point.flag), ['LOW', 'CRITICAL']);
   assert.equal(formatUnitExponent('10^9/L'), '10⁹/L');
   assert.equal(displayClinicalText('Platelets 80 10^9/L on 2026-07-02'), 'Platelets 80 10⁹/L on 2 Jul 2026');
+  assert.deepEqual(noteEvidenceIds('Epilepsy (G40.909) [N123456789abc] [N123456789abc]'), ['N123456789abc']);
+  assert.equal(clinicalReadingText('Epilepsy, unspecified (G40.909) [N123456789abc]'), 'Epilepsy, unspecified');
+  assert.equal(displayClinicalText('2026-07-02: Epilepsy, unspecified (G40.909) [N123456789abc]'), '2 Jul 2026: Epilepsy, unspecified');
 });
 
 test('vital measurement orders stay outside lab investigations and never borrow an order timestamp for a measurement', () => {
