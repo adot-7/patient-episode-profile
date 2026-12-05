@@ -1,5 +1,10 @@
 import { shortDate } from './profileData.js';
 
+export function formatUnitExponent(value) {
+  const superscript = { '-': '⁻', '+': '⁺', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+  return String(value ?? '').replace(/\^([+-]?\d+)/g, (_, exponent) => [...exponent].map((character) => superscript[character]).join(''));
+}
+
 export function displayClinicalText(value, episodeNumbers = new Map()) {
   let text = String(value || '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => shortDate(date))
     .replace(/\bstartDate\b/g, 'order start').replace(/\bstopDate\b/g, 'order end');
@@ -7,5 +12,5 @@ export function displayClinicalText(value, episodeNumbers = new Map()) {
     const escaped = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(`\\b(?:visit|episode)\\s+${escaped}(?![\\w-])`, 'gi'), `Episode ${number}`);
   }
-  return text;
+  return formatUnitExponent(text);
 }

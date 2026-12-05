@@ -23,7 +23,6 @@ function evenly(items, limit) {
 function selectionSlots(title) {
   return ({
     'Overall clinical story': 8,
-    'Diagnoses by episode': 12,
     'Condition and investigation trends': 8,
     'Medication course': 10,
     'Recorded background': 6,
@@ -45,7 +44,7 @@ export function buildLocalEvidence(patients, headings) {
   const labSeries = new Map();
   const trendIds = [];
   const main = longitudinal ? 'Overall clinical story' : 'Presentation';
-  const course = longitudinal ? 'Diagnoses by episode' : 'Hospital Course';
+  const course = longitudinal ? main : 'Hospital Course';
   const diagnoses = longitudinal ? 'Condition and investigation trends' : 'Diagnoses and Problems';
   const medications = longitudinal ? 'Medication course' : 'Key Medications';
   const investigations = longitudinal ? diagnoses : 'Investigations';
@@ -128,8 +127,7 @@ export function buildLocalEvidence(patients, headings) {
   }
 
   for (const title of headings) {
-    if (title === 'Diagnoses by episode') options[title] = options[title].filter((id) => evidence.get(id).timestamp);
-    options[title] = evenly(options[title], title === 'Diagnoses by episode' ? 40 : 24);
+    options[title] = evenly(options[title], 24);
   }
   while ([...new Set(Object.values(options).flat())].reduce((size, id) => size + evidence.get(id).text.length, 0) > 24000) {
     for (const title of headings) options[title] = evenly(options[title], Math.max(2, Math.floor(options[title].length * 0.75)));

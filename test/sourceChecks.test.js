@@ -25,6 +25,11 @@ test('source checks reject onset/status confusion, wrong drug dates, and wrong o
   assert.ok(issues('Key Medications', 'AMARYL 1MG TAB: start 02 NOV 2026 16:12, PENDING.').length > 0);
 });
 
+test('monitoring permits qualified possible risks but rejects certain future outcomes', () => {
+  assert.deepEqual(issues('Monitoring considerations', 'Recorded 2026-07-03 blood pressure 90/60 may warrant review for possible hypotension; the current state is unknown.'), []);
+  assert.ok(issues('Monitoring considerations', 'The patient will deteriorate.').some((issue) => /future outcomes/.test(issue)));
+});
+
 test('sodium laboratory mentions do not borrow sodium chloride medication dates', () => {
   const source = { ...patient, medications: [{ medication: 'SODIUM CHLORIDE UD 0.9% 100ML', startDate: '2026-11-05', status: 'ACTIVE' }],
     labOrders: [{ name: 'Serum sodium', orderDateTime: '2026-11-02', results: [{ name: 'Sodium', value: '138', unit: 'mmol/L', dateTime: '2026-11-02' }] }] };

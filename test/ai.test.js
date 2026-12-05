@@ -16,7 +16,7 @@ delete process.env.ANTHROPIC_API_KEY;
 const { generateEpisodeSummary, generateLongitudinalSummary, formatStructuredSummary } = await import('../server/ai.js');
 const originalFetch = globalThis.fetch;
 const episodeHeadings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
-const longitudinalHeadings = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
+const longitudinalHeadings = ['Overall clinical story', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
 function structuredResponse(headings, firstText) {
   return JSON.stringify({ sections: headings.map((title, index) => ({ title, items: [index === 0 ? firstText : 'Not recorded in supplied records.'] })) });
 }
@@ -110,7 +110,7 @@ test('falls back to Anthropic Haiku when BharatCode fails', async () => {
   assert.match(result.summary, /^Presentation\n- Anthropic fallback facts\./);
 });
 
-test('longitudinal AI groups diagnoses and maintains chronology without a redundant event timeline', async () => {
+test('longitudinal AI keeps chronology and risk instructions without a duplicated diagnosis section', async () => {
   const previousLimit = process.env.NOTE_SYNTHESIS_CHARS;
   process.env.NOTE_SYNTHESIS_CHARS = '12000';
   globalThis.fetch = async (_url, options) => {
@@ -121,7 +121,7 @@ test('longitudinal AI groups diagnoses and maintains chronology without a redund
     assert.equal(body.max_tokens, 3600);
     assert.ok(prompt.indexOf('Episode 1') < prompt.indexOf('Episode 2'));
     assert.doesNotMatch(prompt, /earlier-episode|later-episode/);
-    assert.match(prompt, /do not predict|Do not predict/);
+    assert.match(prompt, /possible concern.*may\/could\/possible/i);
     assert.match(prompt, /from earliest through intermediate visits to latest/);
     assert.match(prompt, /Former smoker/);
     assert.match(prompt, /Platelets/);
@@ -148,11 +148,11 @@ test('both provider failures produce an actionable error without a fabricated su
   await assert.rejects(generateLongitudinalSummary([{ episode: { id: '1-1' } }]), (error) => error.status === 502 && /Anthropic authentication failed/.test(error.message));
 });
 
-test('structured summaries reject missing final sections and sort dated timeline items', () => {
+test('structured summaries require every longitudinal section without duplicating source diagnoses', () => {
   const parsed = JSON.parse(structuredResponse(longitudinalHeadings, 'Recorded story.'));
-  parsed.sections[1].items = ['2026-11-02: Later diagnosis recorded.', '2026-03-23: Earlier diagnosis recorded.'];
   const result = formatStructuredSummary(JSON.stringify(parsed), longitudinalHeadings);
-  assert.match(result.sections[1].items[0], /^2026-03-23/);
+  assert.equal(result.sections.length, 5);
+  assert.ok(result.sections.every((section) => section.title !== 'Diagnoses by episode'));
   assert.equal(result.sections.at(-1).title, 'Monitoring considerations');
   parsed.sections.pop();
   assert.throws(() => formatStructuredSummary(JSON.stringify(parsed), longitudinalHeadings), /missing required/);

@@ -10,6 +10,12 @@ export function prepareVitalSeries(readings, metric) {
   });
 }
 
+// Unlike vitals, two lab results at the same time/value may have different source flags or ranges.
+export function prepareLabSeries(readings, testName) {
+  return (readings || []).filter((point) => point.name === testName && Number.isFinite(point.value) && eventTime(point.dateTime) !== null)
+    .map((point) => ({ ...point, time: eventTime(point.dateTime) })).sort((a, b) => a.time - b.time);
+}
+
 // Time buckets retain the first, last, minimum and maximum original observations.
 // Values are never averaged: extreme source readings (including zero) remain visible.
 export function envelopeSample(points, maximum = 200) {

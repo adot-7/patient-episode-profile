@@ -160,7 +160,7 @@ test('synthetic demo overview completes the normal background summary route from
     assert.equal(input.length, 3);
     assert.equal(notePayload.noteCoverage.uniqueFetchedBodies, 6);
     assert.ok(notePayload.noteEvidence.some((note) => note.content?.includes('NOT ADMINISTERED')));
-    const headings = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
+    const headings = ['Overall clinical story', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
     const sections = headings.map((title, index) => ({ title, items: [index === 0 ? 'Synthetic three-visit progression.' : 'Not recorded in supplied records.'] }));
     return jsonResponse({ choices: [{ message: { content: JSON.stringify({ sections }) } }] });
   };
@@ -506,7 +506,7 @@ test('longitudinal endpoint fetches selected server-side episodes and reports co
       assert.match(body.messages[1].content, /Overall clinical story/);
       assert.match(body.messages[1].content, /Former smoker/);
       assert.match(body.messages[1].content, /Platelets/);
-      const sections = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'].map((title, index) => ({ title, items: [index === 0 ? 'Dated recorded story.' : 'Not recorded in supplied records.'] }));
+      const sections = ['Overall clinical story', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'].map((title, index) => ({ title, items: [index === 0 ? 'Dated recorded story.' : 'Not recorded in supplied records.'] }));
       return jsonResponse({ choices: [{ message: { content: JSON.stringify({ sections }) } }] });
     }
     return sansysFixtureFetch(url, options);

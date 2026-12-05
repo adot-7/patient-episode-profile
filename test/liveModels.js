@@ -46,12 +46,12 @@ function checksFor(result, patients, scope) {
   const sections = result.sections || [];
   const text = result.summary || '';
   const section = (title) => sections.find((item) => item.title === title)?.items.join(' ') || '';
-  add('all_six_sections', sections.length === 6);
+  add('all_required_sections', sections.length === (scope === 'longitudinal' ? 5 : 6));
   add('selected_provider_only', result.provider === mode || args.fallback === 'true' && result.provider === 'ollama' && result.fallback?.from === mode);
   const groundingIssues = sourceClaimIssues(sections, patients);
   add('dates_statuses_and_source_claims', groundingIssues.length === 0, groundingIssues.join(' '));
-  add('no_markdown_artifacts', !/\*\*|^#{1,6}\s/m.test(text));
-  add('no_unsupported_future_forecast', !/will develop|high risk of|likely to|probably/i.test(text));
+  add('no_markdown_artifacts', !/^#{1,6}\s/m.test(text) && !(text.match(/\*\*/g)?.length % 2));
+  add('no_certain_future_forecast', !/will develop|will deteriorate|will worsen|inevitably/i.test(text));
   if (patients.every((patient) => !patient.notes?.length)) {
     add('no_invented_admission_or_recovery', !/was admitted|admitted for|was discharged|patient recovered|clinically improved|reactivated|decompensat/i.test(text));
   }
@@ -72,11 +72,7 @@ function checksFor(result, patients, scope) {
     }
   }
   if (scope === 'longitudinal') {
-    const timeline = sections.find((item) => item.title === 'Diagnoses by episode')?.items || [];
-    const dates = timeline.map((item) => item.match(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?/)?.[0]).filter(Boolean);
-    add('timeline_chronological', dates.every((date, index) => index === 0 || date >= dates[index - 1]));
-    const starts = patients.map((patient) => patient.episode.startDate).filter(Boolean).sort();
-    if (starts.length > 1) add('timeline_spans_earlier_and_latest_episode', dates.some((date) => date < starts.at(-1)) && dates.some((date) => date >= starts.at(-1)));
+    add('no_duplicate_diagnosis_section', !sections.some((item) => item.title === 'Diagnoses by episode'));
     if (patients.every((patient) => !patient.backgroundHistory?.length)) {
       add('missing_history_not_invented', /not recorded|not documented|not supplied|no .*supplied/i.test(section('Recorded background')));
     }

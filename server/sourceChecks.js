@@ -79,6 +79,7 @@ export function sourceClaimIssues(sections, patients) {
   }
   for (const section of sections) {
     for (const item of section.items) {
+      if (section.title === 'Monitoring considerations' && /\b(?:will|definitely|certainly|inevitably)\s+(?:develop|progress|worsen|deteriorate|recover|resolve|experience|occur)\b/i.test(item)) issues.push('Possible risks must not be presented as certain future outcomes. Qualify them as evidence-linked concerns for review.');
       if (['Investigations', 'Condition and investigation trends'].includes(section.title) && mentionsVitalParameters(item)) issues.push('Vital parameters must be kept out of investigations. Use the dedicated Vital parameters block; laboratory and imaging investigations stay separate.');
       if (!notesPresent && !primaryPresent && /\bprimary diagnosis\s*(?:is|was|:)/i.test(item) && !/no primary|not recorded|not marked/i.test(item)) issues.push('No primary diagnosis is marked in the supplied episode sources. Do not promote a problem-list entry into a primary diagnosis.');
       if (!notesPresent && !resultsPresent && ['Investigations', 'Condition and investigation trends'].includes(section.title)

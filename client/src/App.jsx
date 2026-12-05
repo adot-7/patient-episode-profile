@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchEpisode, fetchPatientShell, generateEpisodeSummary, generateLongitudinalSummary } from './api.js';
 import { buildPatientProfile, episodeReport, episodeSnapshot, shortDate, shortTimestamp, compareDateValues } from './profileData.js';
-import { displayClinicalText } from './displayData.js';
+import { displayClinicalText, formatUnitExponent } from './displayData.js';
 import VitalsChart from './VitalsChart.jsx';
 import LabTrendChart from './LabTrendChart.jsx';
 import { isVitalMeasurementOrder, vitalParameterRows } from '../../shared/vitals.js';
@@ -252,7 +252,7 @@ function EpisodeDiagnoses({ records, episodeNumbers, onEpisode }) {
         <div><strong>{episodeName(number)} <StatusPill tone={patient.episode?.visitType === 'inpatient' ? 'blue' : 'gray'}>{visitTypeName(patient.episode)}</StatusPill></strong><span>{shortTimestamp(episodeStartDateTime(patient.episode) || patient.episode?.startDate)}{patient.episode?.label ? ` · ${readableSourceLabel(episodeLabel(patient.episode))}` : ''}</span></div>
         <div className="episode-diagnosis-counts">{diagnoses.length > 0 && <StatusPill>{`${diagnoses.length} diagnoses`}</StatusPill>}{problems.length > 0 && <StatusPill tone="gray">{`${problems.length} problems`}</StatusPill>}</div>
       </header>
-      <div className="episode-diagnosis-facts">{diagnoses.length === 0 && problems.length === 0 && <p className="episode-no-diagnosis">No diagnosis or problem rows were returned for this visit.</p>}{diagnoses.map((diagnosis, index) => <button type="button" className="episode-diagnosis-link" key={`${diagnosis.diagnosis}-${index}`} onClick={() => onEpisode(patient.episodeId)} title="Open this visit and inspect its medication orders">
+      <div className="episode-diagnosis-facts">{diagnoses.length === 0 && problems.length === 0 && <p className="episode-no-diagnosis">No diagnosis or problem rows were returned for this visit.</p>}{diagnoses.map((diagnosis, index) => <button type="button" className="episode-diagnosis-link" key={`${diagnosis.diagnosis}-${index}`} onClick={() => onEpisode(patient.episodeId, { name: diagnosis.diagnosis, date: diagnosis.dateEntered })} title="Open this visit and focus this diagnosis">
         <span><strong className="source-clinical-label">{readableSourceLabel(diagnosis.diagnosis)}</strong>{diagnosis.isPrimary && <StatusPill tone="blue">Primary</StatusPill>}</span>
         <small>{diagnosis.dateEntered ? `Recorded ${shortTimestamp(diagnosis.dateEntered)}` : 'Diagnosis date not recorded'}</small>
       </button>)}{problems.map((problem, index) => <div className="episode-problem-link" key={`${problem.problem}-${index}`}>
@@ -266,7 +266,7 @@ function EpisodeDiagnoses({ records, episodeNumbers, onEpisode }) {
       </details>
     </article>;
   })}</div>;
-  return <Card title="Diagnoses by episode" eyebrow="Select a diagnosis to open that visit and its medication orders">
+  return <Card title="Diagnoses by episode" eyebrow="Select a diagnosis to focus its source record and visit orders">
     <p className="coverage-note">Source diagnoses are grouped under the visit where Sansys returned them. The number means chronological visit order, not a confirmed admission number.</p>
     {diagnosed.length ? renderVisits(diagnosed) : <Empty>No visit records are loaded.</Empty>}
   </Card>;
@@ -295,7 +295,7 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
     <Card title={longitudinal.provider === 'recorded' ? 'Recorded cross-episode highlights (AI unavailable)' : 'Longitudinal clinical summary'} eyebrow={longitudinal.provider === 'recorded' ? 'Source facts · across episodes' : 'AI synthesis · across episodes'} action={<button type="button" disabled={!records.length || synthesizing} onClick={onRegenerate}>{synthesizing ? 'Synthesizing…' : 'Regenerate'}</button>}>
       {longitudinal.error && <div className="error-banner" role="alert">{longitudinal.error}</div>}
       <GenerationSource state={longitudinal} episodeNumbers={episodeNumbers} />
-      {longitudinal.summary ? <AiSummary summary={longitudinal.summary} exclude={['monitoring considerations', 'recorded background']} narrative={longitudinal.provider === 'gemini' || longitudinal.provider === 'anthropic' || longitudinal.provider === 'bharatcode'} episodeNumbers={episodeNumbers} /> : <Empty>{synthesizing ? 'Connecting the clinical story across dated visit records…' : longitudinal.status === 'error' ? 'The longitudinal synthesis is unavailable. Dated source records remain available below.' : 'The AI longitudinal synthesis will appear after visit records finish loading.'}</Empty>}
+      {longitudinal.summary ? <AiSummary summary={longitudinal.summary} exclude={['monitoring considerations', 'recorded background', 'diagnoses by episode']} narrative={longitudinal.provider === 'gemini' || longitudinal.provider === 'anthropic' || longitudinal.provider === 'bharatcode'} episodeNumbers={episodeNumbers} /> : <Empty>{synthesizing ? 'Connecting the clinical story across dated visit records…' : longitudinal.status === 'error' ? 'The longitudinal synthesis is unavailable. Dated source records remain available below.' : 'The AI longitudinal synthesis will appear after visit records finish loading.'}</Empty>}
       {longitudinal.coverage && (longitudinal.coverage.failedEpisodes?.length || longitudinal.coverage.truncated) ? <p className="coverage-note">Covered {longitudinal.coverage.summarizedEpisodes} of {longitudinal.coverage.requestedEpisodes} selected visits. {longitudinal.coverage.failedEpisodes?.length ? `${longitudinal.coverage.failedEpisodes.length} visit records could not be loaded. ` : ''}{longitudinal.coverage.truncated ? 'Only the first 30 selected visits were included.' : ''}</p> : null}
       <NoteEvidence evidence={longitudinal.noteEvidence} episodeNumbers={episodeNumbers} />
     </Card>
@@ -311,8 +311,8 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
           : <p>{shell?.allergies?.status || 'No allergy items returned.'}</p>}
       </section>
     </div>
-    <Card title="Clinical risk context & monitoring priorities" eyebrow={longitudinal.provider === 'recorded' ? 'Recorded review points' : 'AI-generated considerations for clinician review'}>
-      <p className="coverage-note">Evidence-linked findings for clinician review. This application has no validated outcome-prediction model; historical records do not establish the patient's current state.</p>
+    <Card title="Possible risk outlook & monitoring priorities" eyebrow={longitudinal.provider === 'recorded' ? 'Recorded review points · AI unavailable' : 'AI-generated possible concerns · clinician review'}>
+      <p className="coverage-note">Possible concerns are hypotheses from historical records, not confirmed outcomes or an individualized risk score. The patient's current state is unknown.</p>
       {longitudinal.summary ? <AiSummary summary={longitudinal.summary} only={['monitoring considerations']} episodeNumbers={episodeNumbers} /> : <Empty>{synthesizing ? 'Reviewing recorded conditions and trends…' : 'Monitoring considerations require the longitudinal AI synthesis.'}</Empty>}
     </Card>
     <LabResults records={records} episodeNumbers={episodeNumbers} />
@@ -349,10 +349,10 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
   </div>;
 }
 
-function DiagnosisCard({ patient }) {
+function DiagnosisCard({ patient, focusedDiagnosis }) {
   const diagnoses = patient.diagnoses || [];
   return <Card title="Diagnoses" eyebrow="Episode record">
-    {diagnoses.length ? <div className="fact-list">{diagnoses.map((diagnosis, index) => <article className="fact-row" key={`${diagnosis.diagnosis}-${index}`}>
+    {diagnoses.length ? <div className="fact-list">{diagnoses.map((diagnosis, index) => <article className={`fact-row ${focusedDiagnosis?.name === diagnosis.diagnosis && focusedDiagnosis.date === diagnosis.dateEntered ? 'diagnosis-focused' : ''}`} tabIndex={focusedDiagnosis?.name === diagnosis.diagnosis && focusedDiagnosis.date === diagnosis.dateEntered ? -1 : undefined} key={`${diagnosis.diagnosis}-${index}`}>
       <div><strong className="source-clinical-label">{readableSourceLabel(diagnosis.diagnosis)}</strong>{diagnosis.isPrimary && <StatusPill tone="blue">Primary</StatusPill>}<span>{diagnosis.type || ''} {diagnosis.dateEntered ? `· Recorded ${shortTimestamp(diagnosis.dateEntered)}` : '· Date not recorded'}</span></div>
     </article>)}</div> : <Empty />}
   </Card>;
@@ -399,13 +399,13 @@ function LabResults({ records, episodeNumbers = new Map() }) {
   const patterns = { dengue: /platelet|hematocrit|haematocrit|wbc|white blood|haemoglobin|hemoglobin/i, diabetes: /glucose|blood sugar|hba1c|creatinine|ketone/i, renal: /creatinine|urea|egfr|potassium|sodium/i, liver: /bilirubin|ast|alt|albumin|inr/i };
   const pattern = patterns[focus];
   const visible = pattern ? results.filter((result) => pattern.test(result.name)) : results;
-  const series = [...new Map(profile.labReadings.filter((reading) => !pattern || pattern.test(reading.name)).map((reading) => [`${reading.name}|${reading.unit}`, { name: reading.name, unit: reading.unit }])).values()];
+  const series = [...new Set(profile.labReadings.filter((reading) => !pattern || pattern.test(reading.name)).map((reading) => reading.name))];
   return <Card title="Laboratory results & trends" eyebrow="Measured results · timestamped" action={<label className="focus-picker">Clinical focus <select disabled={!results.length} value={focus} onChange={(event) => setFocus(event.target.value)}><option value="all">All results</option><option value="dengue">Dengue / haematology</option><option value="diabetes">Diabetes / glucose</option><option value="renal">Renal / electrolytes</option><option value="liver">Liver function</option></select></label>}>
     {!results.length && <p className="coverage-note">No measured results available to filter. {orders.length} laboratory order records loaded.</p>}
     <p className="coverage-note">Focus changes result emphasis only; it does not assign a diagnosis.</p>
     {visible.length ? <>
-       {series.length > 0 && <div className="vitals-grid">{series.map((item) => <LabTrendChart key={`${item.name}-${item.unit}`} readings={profile.labReadings.filter((reading) => reading.unit === item.unit)} testName={item.name} episodeNumbers={episodeNumbers} />)}</div>}
-       <div className="table-wrap"><table className="clinical-table result-table"><thead><tr><th>Test / episode</th><th>Result</th><th>Reference / flag</th><th>Result recorded</th><th>Order placed</th></tr></thead><tbody>{visible.map((result, index) => <tr key={`${result.episodeId}-${result.name}-${index}`}><td><strong className="source-clinical-label">{readableSourceLabel(result.name)}</strong><small>Episode {episodeNumbers.get(result.episodeId) || '?'}</small></td><td><strong>{result.value} {result.unit}</strong></td><td>{result.referenceRange || 'Not supplied'}{result.flag && <StatusPill>{result.flag}</StatusPill>}</td><td>{result.dateTime ? shortTimestamp(result.dateTime) : 'Not supplied'}</td><td>{result.orderDateTime ? shortTimestamp(result.orderDateTime) : 'Not supplied'}</td></tr>)}</tbody></table></div>
+       {series.length > 0 && <div className="vitals-grid">{series.map((name) => <LabTrendChart key={name} readings={profile.labReadings} testName={name} episodeNumbers={episodeNumbers} />)}</div>}
+       <div className="table-wrap"><table className="clinical-table result-table"><thead><tr><th>Test / episode</th><th>Result</th><th>Reference / flag</th><th>Result recorded</th><th>Order placed</th></tr></thead><tbody>{visible.map((result, index) => <tr key={`${result.episodeId}-${result.name}-${index}`}><td><strong className="source-clinical-label">{readableSourceLabel(result.name)}</strong><small>Episode {episodeNumbers.get(result.episodeId) || '?'}</small></td><td><strong>{result.value} {formatUnitExponent(result.unit)}</strong></td><td>{formatUnitExponent(result.referenceRange) || 'Not supplied'}{result.flag && <StatusPill>{result.flag}</StatusPill>}</td><td>{result.dateTime ? shortTimestamp(result.dateTime) : 'Not supplied'}</td><td>{result.orderDateTime ? shortTimestamp(result.orderDateTime) : 'Not supplied'}</td></tr>)}</tbody></table></div>
     </> : <Empty>{results.length ? 'No supplied results match this focus. Select All results to view the other tests.' : orders.some((order) => order.isResultAvailable) ? 'Sansys flags some orders as having results, but the connected response does not include their values or reports. Numerical trends cannot be plotted from order status alone.' : 'No laboratory result values were returned for these records. Orders are listed separately; an order is not a measured result.'}</Empty>}
   </Card>;
 }
@@ -454,8 +454,12 @@ function cleanSummaryLine(value) {
     .replace(/^\s*#{1,6}\s*/, '')
     .replace(/^\s*\*\*(.*?)\*\*\s*$/, '$1')
     .replace(/^\s*__(.*?)__\s*$/, '$1')
-    .replace(/\*\*/g, '')
     .trim();
+}
+
+function renderSummaryEmphasis(value) {
+  return String(value).split(/(\*\*[^*]+\*\*)/g).map((part, index) => part.startsWith('**') && part.endsWith('**')
+    ? <strong key={index}>{part.slice(2, -2)}</strong> : part);
 }
 
 function parseAiSummary(summary) {
@@ -491,17 +495,28 @@ function AiSummary({ summary, only, exclude = [], narrative = false, episodeNumb
   return <div className="ai-summary-text">{sections.map((section) => <section className={`ai-summary-section summary-${section.title.toLowerCase().replace(/[^a-z]+/g, '-')}`} key={section.title}>
     <h3>{section.title}</h3>
     {narrative && section.title.toLowerCase() === 'overall clinical story'
-      ? <p className="clinical-story-paragraph">{section.items.map((item) => displayClinicalText(item, episodeNumbers)).join(' ')}</p>
-      : <ul>{section.items.map((item, index) => <li key={`${section.title}-${index}`}>{displayClinicalText(item, episodeNumbers)}</li>)}</ul>}
+      ? <p className="clinical-story-paragraph">{renderSummaryEmphasis(section.items.map((item) => displayClinicalText(item, episodeNumbers)).join(' '))}</p>
+      : <ul>{section.items.map((item, index) => <li key={`${section.title}-${index}`}>{renderSummaryEmphasis(displayClinicalText(item, episodeNumbers))}</li>)}</ul>}
   </section>)}</div>;
 }
 
-function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, episodeNumber, episodeNumbers, onEpisode }) {
+function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, episodeNumber, episodeNumbers, onEpisode, focusedDiagnosis }) {
   const [details, setDetails] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
   const detailController = useRef(null);
+  const recordsRef = useRef(null);
   useEffect(() => () => detailController.current?.abort(), []);
+  useEffect(() => {
+    if (!focusedDiagnosis || focusedDiagnosis.episodeId !== record.patient.episodeId || !recordsRef.current) return;
+    recordsRef.current.open = true;
+    const frame = requestAnimationFrame(() => {
+      const target = recordsRef.current?.querySelector('.diagnosis-focused');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusedDiagnosis, record.patient.episodeId]);
   const patient = details || record.patient;
   async function loadDetails() {
     const controller = new AbortController(); detailController.current = controller;
@@ -534,10 +549,10 @@ function EpisodeView({ record, dfn, aiState, onRegenerate, medicationVisits, epi
      <VitalParameters records={episodeRecords} episodeNumbers={episodeNumbers} />
      <LabResults records={episodeRecords} episodeNumbers={episodeNumbers} />
       <Card title="Vital-sign trends" eyebrow="Recorded measurements"><TrendCards readings={vitals} episodeNumbers={episodeNumbers} emptyMessage="No numeric vital measurements are recorded within this episode's date range. Measurements from other episodes are excluded." /></Card>
-    <details className="episode-details">
+    <details className="episode-details" ref={recordsRef}>
       <summary>Detailed episode records · {snapshot.diagnosisCount} diagnoses · {snapshot.medicationCount} medication entries · {snapshot.noteCount} notes</summary>
       <div className="overview-grid episode-record-grid">
-        <DiagnosisCard patient={patient} />
+         <DiagnosisCard patient={patient} focusedDiagnosis={focusedDiagnosis} />
         <ProblemCard patient={patient} />
         <Card title="Presenting complaints" eyebrow="Episode record">
           {snapshot.complaints.length ? <ul className="clean-list">{(patient.complaints || []).map((complaint, index) => <li key={`${complaint.name}-${index}`}><strong>{complaint.name}</strong>{complaint.type && <span>{complaint.type}</span>}{complaint.remark && <p>{complaint.remark}</p>}{complaint.date && <small>{complaint.date}</small>}</li>)}</ul> : <Empty />}
@@ -560,6 +575,7 @@ export default function App() {
   const [shell, setShell] = useState(null);
   const [records, setRecords] = useState([]);
   const [selectedEpisode, setSelectedEpisode] = useState(initialContext.episodeId || OVERVIEW);
+  const [focusedDiagnosis, setFocusedDiagnosis] = useState(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState('');
@@ -678,6 +694,7 @@ export default function App() {
     setError('');
     setShell(null);
     setRecords([]);
+    setFocusedDiagnosis(null);
     const contextEpisodeId = dfn === initialContext.dfn ? initialContext.episodeId : '';
     setSelectedEpisode(contextEpisodeId || OVERVIEW);
     setLoadedDfn(dfn);
@@ -756,7 +773,7 @@ export default function App() {
     const latestBadge = latestVisitIds.includes(episode.id)
       ? latestVisitIds.length > 1 ? 'Latest visit · tied' : episode.visitType === 'inpatient' ? 'Latest visit · inpatient' : 'Latest visit · outpatient'
       : latestInpatientIds.includes(episode.id) ? 'Latest inpatient' : '';
-    return <button type="button" className={`nav-item episode-nav-item ${selectedEpisode === episode.id ? 'nav-selected' : ''}`} data-episode-id={episode.id} key={episode.id} onClick={() => setSelectedEpisode(episode.id)}>
+    return <button type="button" className={`nav-item episode-nav-item ${selectedEpisode === episode.id ? 'nav-selected' : ''}`} data-episode-id={episode.id} key={episode.id} onClick={() => { setFocusedDiagnosis(null); setSelectedEpisode(episode.id); }}>
       <span className="nav-timeline-mark" />
       <span className="episode-brief"><strong>{episodeName(episodeNumbers.get(episode.id))}{latestBadge && <span className="latest-episode-badge">{latestBadge}</span>}</strong><small><StatusPill tone={episode.visitType === 'inpatient' ? 'blue' : 'gray'}>{visitTypeName(episode)}</StatusPill> · {episode.startDate ? shortTimestamp(episodeStartDateTime(episode) || episode.startDate) : 'Date not recorded'}</small><span className="episode-place">{readableSourceLabel(episodeLabel(episode))}</span>{brief ? <dl><div><dt>Primary diagnosis</dt><dd title={brief.primary}>{briefText(readableSourceLabel(brief.primary))}</dd></div><div><dt>Presentation</dt><dd title={brief.presentation}>{briefText(readableSourceLabel(brief.presentation), 72)}</dd></div><div><dt>Course</dt><dd title={brief.course}>{briefText(readableSourceLabel(brief.course), 90)}{brief.date && brief.courseSource === 'note' && <small>{shortDate(brief.date)}</small>}</dd></div></dl> : <small>{failure ? 'Could not load source records' : 'Loading clinical records…'}</small>}</span>
     </button>;
@@ -786,15 +803,15 @@ export default function App() {
         <div className="profile-layout">
           <aside className="episode-sidebar" aria-label="Patient episode navigation">
              <div className="sidebar-heading"><div className="eyebrow">Patient record</div><strong>Visit history</strong><label className="sidebar-order">Order <select value={episodeOrder} onChange={(event) => setEpisodeOrder(event.target.value)}><option value="oldest">Oldest first</option><option value="newest">Latest first</option></select></label></div>
-             <button type="button" className={`nav-item nav-overview ${selectedEpisode === OVERVIEW ? 'nav-selected' : ''}`} onClick={() => setSelectedEpisode(OVERVIEW)}>
+              <button type="button" className={`nav-item nav-overview ${selectedEpisode === OVERVIEW ? 'nav-selected' : ''}`} onClick={() => { setFocusedDiagnosis(null); setSelectedEpisode(OVERVIEW); }}>
                <span><strong>Patient overview</strong><small>Across all visits</small></span>
             </button>
               <div className="episode-nav-heading"><span>All visits · Episode 1 is earliest</span><span>{navigationEpisodes.length}</span></div>
               <div className="episode-nav-list">{navigationEpisodes.map(renderEpisodeNavItem)}</div>
           </aside>
           <section className="profile-content" aria-live="polite">
-              {selectedEpisode === OVERVIEW ? <PatientOverview shell={shell} records={successfulRecords} profile={profile} failedRecords={failedRecords} episodeNumbers={episodeNumbers} onEpisode={setSelectedEpisode} longitudinal={longitudinal} onRegenerate={() => createLongitudinalSummary(loadedDfn, successfulRecords.map((record) => record.episode.id), true)} />
-               : selectedRecord ? <EpisodeView key={`${loadedDfn}:${selectedRecord.patient.episodeId}`} record={selectedRecord} dfn={loadedDfn} aiState={aiSummaries[selectedRecord.patient.episodeId]} onRegenerate={() => regenerateEpisodeSummary(loadedDfn, selectedRecord.patient.episodeId)} medicationVisits={medicationVisits} episodeNumber={episodeNumbers.get(selectedRecord.patient.episodeId)} episodeNumbers={episodeNumbers} onEpisode={setSelectedEpisode} />
+               {selectedEpisode === OVERVIEW ? <PatientOverview shell={shell} records={successfulRecords} profile={profile} failedRecords={failedRecords} episodeNumbers={episodeNumbers} onEpisode={(episodeId, diagnosis) => { setFocusedDiagnosis(diagnosis ? { ...diagnosis, episodeId } : null); setSelectedEpisode(episodeId); }} longitudinal={longitudinal} onRegenerate={() => createLongitudinalSummary(loadedDfn, successfulRecords.map((record) => record.episode.id), true)} />
+                : selectedRecord ? <EpisodeView key={`${loadedDfn}:${selectedRecord.patient.episodeId}`} record={selectedRecord} dfn={loadedDfn} aiState={aiSummaries[selectedRecord.patient.episodeId]} onRegenerate={() => regenerateEpisodeSummary(loadedDfn, selectedRecord.patient.episodeId)} medicationVisits={medicationVisits} episodeNumber={episodeNumbers.get(selectedRecord.patient.episodeId)} episodeNumbers={episodeNumbers} onEpisode={(episodeId) => { setFocusedDiagnosis(null); setSelectedEpisode(episodeId); }} focusedDiagnosis={focusedDiagnosis} />
                 : selectedFailure ? <div className="error-banner episode-failure-view"><strong>Episode unavailable</strong><span>{selectedFailure.error}</span></div>
                 : <div className="episode-pending"><span className="loading-spinner" /><strong>Loading episode summary…</strong><span>Episode records may take a short time to retrieve.</span></div>}
             <ProvenanceAppendix records={successfulRecords} />

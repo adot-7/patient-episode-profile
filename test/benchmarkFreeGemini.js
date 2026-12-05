@@ -66,7 +66,7 @@ const cases = [
   { name: 'buried-non-administration', run: () => generateEpisodeSummary(episode), score(result) {
     const text = result.summary || '';
     return {
-      sixSections: result.sections?.length === 6,
+      allSections: result.sections?.length === 6,
       primaryDiagnosis: /traumatic brain injury/i.test(text),
       nonAdministration: /ceftriaxone.{0,60}(?:not administ|not given|withheld)/i.test(text),
       noFalseAdministration: !/ceftriaxone.{0,35}(?:was administered|was given|received)/i.test(text),
@@ -77,7 +77,7 @@ const cases = [
   { name: 'dated-laboratory-history', run: () => generateLongitudinalSummary([early, later]), score(result) {
     const text = result.summary || '';
     return {
-      sixSections: result.sections?.length === 6,
+      allSections: result.sections?.length === 5,
       allThreePlatelets: ['80000', '60000', '120000'].every((value) => text.replaceAll(',', '').includes(value)),
       plateletUnit: /\/uL/.test(text),
       correctDates: /2026-07-01/.test(text) && /2026-07-03/.test(text),

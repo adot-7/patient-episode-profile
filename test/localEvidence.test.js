@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildLocalEvidence } from '../server/localEvidence.js';
 
-const headings = ['Overall clinical story', 'Diagnoses by episode', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
+const headings = ['Overall clinical story', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
 
 function output(schema) {
   return { sections: Object.fromEntries(Object.entries(schema.properties.sections.properties).map(([title, section]) => [title, Object.fromEntries(Object.keys(section.properties).map((slot) => [slot, '']))])) };
@@ -14,7 +14,7 @@ test('local story and medication course retain both ends of visit history withou
     { episodeId: 'new', episode: { id: 'new', startDate: '2026-11-02' }, medications: [{ medication: 'New medicine', startDate: '2026-11-03', status: 'PENDING' }] },
   ], headings);
   const response = output(packet.schema);
-  for (const title of ['Overall clinical story', 'Diagnoses by episode', 'Medication course']) response.sections[title].item1 = packet.schema.properties.sections.properties[title].properties.item1.enum.find(Boolean);
+  for (const title of ['Overall clinical story', 'Medication course']) response.sections[title].item1 = packet.schema.properties.sections.properties[title].properties.item1.enum.find(Boolean);
   const result = packet.render(JSON.stringify(response));
   for (const title of ['Overall clinical story', 'Medication course']) {
     const items = result.sections.find((section) => section.title === title).items;
@@ -22,7 +22,6 @@ test('local story and medication course retain both ends of visit history withou
     assert.ok(items.some((item) => item.includes('Episode 2:')));
     assert.doesNotMatch(items.join(' '), /episode old|episode new/);
   }
-  assert.doesNotMatch(result.sections.find((section) => section.title === 'Diagnoses by episode').items.join(' '), /New medicine/);
   assert.match(result.sections.find((section) => section.title === 'Medication course').items.at(-1), /2026-11-03.*New medicine/);
 });
 

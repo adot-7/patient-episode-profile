@@ -4,6 +4,8 @@ import { isVitalMeasurementOrder, vitalParameterRows, vitalParameterLines } from
 import { buildPatientProfile, episodeReport, episodeSnapshot } from '../client/src/profileData.js';
 import { sourceClaimIssues } from '../server/sourceChecks.js';
 import { buildLocalEvidence, recordedEvidenceSummary } from '../server/localEvidence.js';
+import { prepareLabSeries } from '../client/src/chartData.js';
+import { displayClinicalText, formatUnitExponent } from '../client/src/displayData.js';
 
 const headings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
 const patient = {
@@ -35,6 +37,19 @@ test('latest vital rows are selected independently without merging incompatible 
   assert.equal(rows.find((row) => row.name === 'PULSE').value, '90');
   assert.equal(rows.find((row) => row.name === 'BLOOD PRESSURE').dateTime, '2026-07-01 10:00');
   assert.equal(rows.filter((row) => row.name === 'TEMPERATURE').length, 2);
+});
+
+test('lab series retains same-time source results, distinct units and their recorded flags', () => {
+  const readings = [
+    { name: 'Platelets', value: 80, unit: '10^9/L', dateTime: '2026-07-02 10:00', flag: 'LOW' },
+    { name: 'Platelets', value: 80, unit: '10^9/L', dateTime: '2026-07-02 10:00', flag: 'CRITICAL' },
+    { name: 'Platelets', value: 80000, unit: '/uL', dateTime: '2026-07-01 10:00' },
+  ];
+  const series = prepareLabSeries(readings, 'Platelets');
+  assert.equal(series.length, 3);
+  assert.deepEqual(series.slice(1).map((point) => point.flag), ['LOW', 'CRITICAL']);
+  assert.equal(formatUnitExponent('10^9/L'), '10⁹/L');
+  assert.equal(displayClinicalText('Platelets 80 10^9/L on 2026-07-02'), 'Platelets 80 10⁹/L on 2 Jul 2026');
 });
 
 test('vital measurement orders stay outside lab investigations and never borrow an order timestamp for a measurement', () => {
