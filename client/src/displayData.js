@@ -5,10 +5,6 @@ export function formatUnitExponent(value) {
   return String(value ?? '').replace(/\^([+-]?\d+)/g, (_, exponent) => [...exponent].map((character) => superscript[character]).join(''));
 }
 
-export function noteEvidenceIds(value) {
-  return [...new Set([...String(value ?? '').matchAll(/\[(N[a-f0-9]{12})\]/gi)].map((match) => match[1]))];
-}
-
 export function clinicalReadingText(value) {
   return String(value ?? '').replace(/\s*\[N[a-f0-9]{12}\]/gi, '')
     .replace(/\s*\(([A-Z]\d{2}(?:\.[A-Z0-9]{1,4})?)\)/gi, '')
