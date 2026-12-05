@@ -105,16 +105,26 @@ export function sourceClaimIssues(sections, patients) {
       }
       if (!notesPresent && dates.length && /\b(?:active|inactive|removed)\b/i.test(item) && /problem status (?:noted|recorded)|status (?:noted|recorded) on/i.test(item) && !/\bonset\b/i.test(item)) issues.push('The problem date is an onset date, not the date that a status was noted. Label the date as onset.');
       if (section.title === 'Diagnoses by episode' && dates.length && !eventDates.has(dates[0])) issues.push(`Dated diagnosis ${dates[0]} has no supplied source event; scope-window boundaries are not clinical events.`);
-      const mentionedOrders = [...orders].filter(([key]) => key.length >= 4 && new RegExp(`\\b${escape(key)}\\b`, 'i').test(item));
-      for (const [key, records] of orders) {
-        if (key.length < 4 || !new RegExp(`\\b${escape(key)}\\b`, 'i').test(item)) continue;
-        const allowed = new Set(records.flatMap((record) => [sourceDate(record.startDate), sourceDate(record.stopDate)]).filter(Boolean));
-        if (dates.length && allowed.size && !dates.some((date) => allowed.has(date))) issues.push(`${key} has no order start/stop date matching the cited event; use its actual recorded order date, not the episode start.`);
-        if (section.title === 'Medication course' && !dates.length && allowed.size) issues.push(`Include a recorded start/stop date for ${key} in Medication course.`);
-        if (['Medication course', 'Key Medications'].includes(section.title) && mentionedOrders.length === 1) {
-          const allowedStatuses = new Set(records.map((record) => clean(record.status).toUpperCase()).filter(Boolean));
-          const claimedStatuses = item.match(/\b(?:ACTIVE|PENDING|UNRELEASED|DISCONTINUED|COMPLETED|HOLD)\b/gi) || [];
-          if (allowedStatuses.size && claimedStatuses.some((status) => !allowedStatuses.has(status.toUpperCase()))) issues.push(`${key} order status must be copied from ${[...allowedStatuses].join('/')}, not inferred.`);
+      if (['Medication course', 'Key Medications'].includes(section.title)) {
+        const lowerItem = item.toLowerCase();
+        const exactRows = medications.filter((record) => {
+          const name = clean(record.medication).toLowerCase();
+          return name.length >= 6 && lowerItem.includes(name);
+        });
+        const mentionedOrders = exactRows.length
+          ? [...new Set(exactRows.map((record) => brand(record.medication)))]
+          : [...orders.keys()].filter((key) => key.length >= 4 && new RegExp(`\\b${escape(key)}\\b`, 'i').test(item));
+        for (const [key, allRecords] of orders) {
+          if (!mentionedOrders.includes(key)) continue;
+          const records = exactRows.length ? exactRows.filter((record) => brand(record.medication) === key) : allRecords;
+          const allowed = new Set(records.flatMap((record) => [sourceDate(record.startDate), sourceDate(record.stopDate)]).filter(Boolean));
+          if (dates.length && allowed.size && !dates.some((date) => allowed.has(date))) issues.push(`${key} has no order start/stop date matching the cited event; use its actual recorded order date, not the episode start.`);
+          if (section.title === 'Medication course' && !dates.length && allowed.size) issues.push(`Include a recorded start/stop date for ${key} in Medication course.`);
+          if (mentionedOrders.length === 1) {
+            const allowedStatuses = new Set(records.map((record) => clean(record.status).toUpperCase()).filter(Boolean));
+            const claimedStatuses = item.match(/\b(?:ACTIVE|PENDING|UNRELEASED|DISCONTINUED|COMPLETED|HOLD)\b/gi) || [];
+            if (allowedStatuses.size && claimedStatuses.some((status) => !allowedStatuses.has(status.toUpperCase()))) issues.push(`${key} order status must be copied from ${[...allowedStatuses].join('/')}, not inferred.`);
+          }
         }
       }
       for (const pressure of item.match(/\b\d{2,3}\/\d{2,3}\b/g) || []) {

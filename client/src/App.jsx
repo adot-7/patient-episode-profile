@@ -4,7 +4,7 @@ import { buildPatientProfile, episodeReport, episodeSnapshot, shortDate, shortTi
 import VitalsChart from './VitalsChart.jsx';
 import LabTrendChart from './LabTrendChart.jsx';
 import { isVitalMeasurementOrder, vitalParameterRows } from '../../shared/vitals.js';
-import { episodeBrief, latestEpisodeId, latestEpisodeIds, compareEpisodes, episodeStartDateTime, episodeNumbers as buildEpisodeNumbers, mergeTimelineEvidence } from './timelineData.js';
+import { episodeBrief, latestEpisodeIds, compareEpisodes, episodeStartDateTime, episodeNumbers as buildEpisodeNumbers, mergeTimelineEvidence } from './timelineData.js';
 
 const OVERVIEW = '__overview__';
 
@@ -684,9 +684,6 @@ export default function App() {
       const patientShell = await fetchPatientShell(dfn, controller.signal, contextEpisodeId);
       if (controller.signal.aborted) return;
       const episodes = patientShell.episodes || [];
-      const inpatientEpisodes = episodes.filter((episode) => episode.visitType === 'inpatient');
-      const priorityVisits = inpatientEpisodes.length ? inpatientEpisodes : episodes;
-      const latestId = latestEpisodeId(priorityVisits, priorityVisits.some((episode) => episode.id === patientShell.episodeId) ? patientShell.episodeId : '');
       setShell(patientShell);
       setSelectedEpisode(contextEpisodeId || OVERVIEW);
       if (!episodes.length) {
@@ -707,7 +704,6 @@ export default function App() {
             const patient = await fetchEpisode(dfn, episode.id, controller.signal);
             if (controller.signal.aborted) return;
             results[index] = { episode, patient };
-            if (episode.id === latestId) queueEpisodeSummary(dfn, episode.id);
           } catch (episodeError) {
             if (episodeError?.name === 'AbortError') return;
             results[index] = { episode, error: episodeError.message || 'Episode could not be loaded.' };
@@ -722,7 +718,8 @@ export default function App() {
       await Promise.all(Array.from({ length: Math.min(2, episodes.length) }, worker));
       if (controller.signal.aborted) return;
       setRecords(results.filter(Boolean));
-      createLongitudinalSummary(dfn, results.filter((record) => record?.patient).map((record) => record.episode.id));
+      if (contextEpisodeId) queueEpisodeSummary(dfn, contextEpisodeId);
+      else createLongitudinalSummary(dfn, results.filter((record) => record?.patient).map((record) => record.episode.id));
       if (!results.some((record) => record?.patient)) setError('None of the patient episodes could be loaded. Check the Sansys service and try again.');
     } catch (loadError) {
       if (loadError?.name !== 'AbortError') setError(loadError.message || 'Patient profile could not be loaded.');
@@ -746,10 +743,8 @@ export default function App() {
   const episodeNumbers = useMemo(() => buildEpisodeNumbers(shell?.episodes), [shell]);
   const briefs = useMemo(() => new Map([...successfulRecords.map(({ patient }) => [patient.episodeId, episodeBrief(patient)]), ...(longitudinal.episodeBriefs || []).map((brief) => [brief.episodeId, brief])]), [successfulRecords, longitudinal.episodeBriefs]);
   const inpatientVisits = (shell?.episodes || []).filter((episode) => episode.visitType === 'inpatient');
-  const prioritizedLatestVisits = inpatientVisits.length ? inpatientVisits : shell?.episodes || [];
   const latestVisitIds = latestEpisodeIds(shell?.episodes);
   const latestInpatientIds = latestEpisodeIds(inpatientVisits);
-  const latestId = latestEpisodeId(prioritizedLatestVisits, prioritizedLatestVisits.some((episode) => episode.id === shell?.episodeId) ? shell?.episodeId : '');
   const medicationVisits = useMemo(() => successfulRecords.filter(({ patient }) => patient.medications?.length).slice().sort((left, right) => compareEpisodes(right.patient.episode, left.patient.episode)), [successfulRecords]);
 
   const renderEpisodeNavItem = (episode) => {

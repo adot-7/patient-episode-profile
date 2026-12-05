@@ -18,7 +18,7 @@ test('source checks distinguish an ambiguous active label from inactive hyperten
 
 test('source checks reject onset/status confusion, wrong drug dates, and wrong order statuses', () => {
   assert.ok(issues('Monitoring considerations', 'Coronary artery disease active since 2026-09-28.').length > 0);
-  assert.ok(issues('Diagnoses by episode', '2026-11-02: AMARYL PENDING order.').length > 0);
+  assert.ok(issues('Medication course', '2026-11-02: AMARYL PENDING order.').length > 0);
   assert.ok(issues('Key Medications', '2026-11-03: AMARYL ACTIVE.').length > 0);
   assert.deepEqual(issues('Key Medications', '2026-11-03 16:12: AMARYL 1MG TAB, PENDING order.'), []);
   assert.deepEqual(issues('Key Medications', 'AMARYL 1MG TAB: start 03 NOV 2026 16:12, PENDING.'), []);
@@ -30,6 +30,18 @@ test('sodium laboratory mentions do not borrow sodium chloride medication dates'
     labOrders: [{ name: 'Serum sodium', orderDateTime: '2026-11-02', results: [{ name: 'Sodium', value: '138', unit: 'mmol/L', dateTime: '2026-11-02' }] }] };
   assert.deepEqual(sourceClaimIssues([{ title: 'Condition and investigation trends', items: ['2026-11-02: Sodium result 138 mmol/L.'] }], [source]), []);
   assert.ok(sourceClaimIssues([{ title: 'Medication course', items: ['2026-11-02: SODIUM CHLORIDE UD 0.9% 100ML order ACTIVE.'] }], [source]).length > 0);
+});
+
+test('generic medication words in a clinical-trend paragraph do not trigger medication-date validation', () => {
+  const source = { ...patient, notes: [{ content: ['Recorded source note.'] }], medications: [{ medication: 'DEXTROSE SALINE INJECTION', status: 'PENDING', startDate: '2026-11-05' }] };
+  const issue = sourceClaimIssues([{ title: 'Condition and investigation trends', items: ['2026-11-02: Dextrose solution was listed alongside a laboratory trend.'] }], [source]);
+  assert.deepEqual(issue, []);
+  assert.ok(sourceClaimIssues([{ title: 'Medication course', items: ['2026-11-02: DEXTROSE SALINE INJECTION order PENDING.'] }], [source]).some((item) => /actual recorded order date/.test(item)));
+  const combination = { ...source, medications: [
+    { medication: 'DOCETAXEL 20MG UD VIAL INJ + DEXTROSE UD 10% 500ML PLASTIC BTL INJ,SOLN', status: 'ACTIVE', startDate: '07 SEP 2026 16:55', stopDate: '08 SEP 2026 16:55' },
+    { medication: 'DEXTROSE UD 5% 500ML POLY BAG SOLN', status: 'PENDING', startDate: '01 SEP 2026 12:48' },
+  ] };
+  assert.deepEqual(sourceClaimIssues([{ title: 'Medication course', items: ['2026-09-07: DOCETAXEL 20MG UD VIAL INJ + DEXTROSE UD 10% 500ML PLASTIC BTL INJ,SOLN ordered ACTIVE.'] }], [combination]), []);
 });
 
 test('an episode ID containing a generic fixture word is not mistaken for a medication reference', () => {
