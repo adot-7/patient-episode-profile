@@ -28,6 +28,11 @@ test('source checks reject onset/status confusion, wrong drug dates, and wrong o
 test('monitoring permits qualified possible risks but rejects certain future outcomes', () => {
   assert.deepEqual(issues('Monitoring considerations', 'Recorded 2026-07-03 blood pressure 90/60 may warrant review for possible hypotension; the current state is unknown.'), []);
   assert.ok(issues('Monitoring considerations', 'The patient will deteriorate.').some((issue) => /future outcomes/.test(issue)));
+  assert.ok(issues('Monitoring considerations', 'Asthma may require ongoing monitoring.').some((issue) => /source event date/.test(issue)));
+  assert.ok(issues('Monitoring considerations', 'Asthma could worsen based on a 2030-01-01 assessment.').some((issue) => /actual recorded event/.test(issue)));
+  const source = { ...patient, allergies: { items: [{ allergy: 'Sulfonamide antibiotics', date: '2024-05-01' }] } };
+  assert.ok(sourceClaimIssues([{ title: 'Monitoring considerations', items: ['Sulfoncamide antibiotic allergy on 2024-05-01 could affect future prescribing.'] }], [source]).some((issue) => /exact recorded allergen/.test(issue)));
+  assert.deepEqual(sourceClaimIssues([{ title: 'Monitoring considerations', items: ['Sulfonamide antibiotics allergy recorded on 2024-05-01 could affect future prescribing.'] }], [source]), []);
 });
 
 test('sodium laboratory mentions do not borrow sodium chloride medication dates', () => {
