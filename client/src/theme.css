@@ -345,6 +345,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .ai-summary-section ul { margin: 0; padding-left: 17px; }
 .ai-summary-section li { margin: 2px 0; color: #1c1c1c; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .ai-summary-section li + li { margin-top: 7px; }
+.clinical-story-paragraph { margin: 7px 0 3px; max-width: 90ch; color: #202a31; font-size: 14px; line-height: 1.65; }
+.summary-source-coverage { margin: 5px 7px; border-top: 1px solid #e2e6e9; }
+.summary-source-coverage > summary { padding: 6px 0; color: #344657; font-size: 11px; font-weight: 600; cursor: pointer; }
 .coverage-note { margin: 7px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .background-category { padding: 8px 0; }
 .background-category h3 { margin: 0 0 4px; font-size: 12px; }
@@ -390,7 +393,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .medication-course-grid .fact-row { min-width: 0; padding: 8px; border: 1px solid var(--border); overflow-wrap: anywhere; }
 .medication-dates { display: grid; gap: 3px; margin: 3px 0 0; font-size: 11px; }
 .medication-dates > div { display: flex; gap: 8px; }
-.medication-dates dt { min-width: 30px; color: var(--muted); }
+.medication-dates dt { min-width: 69px; color: #3d4c59; }
 .medication-dates dd { margin: 0; }
 .focus-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .focus-picker select { max-width: 100%; padding: 3px; border: 1px solid var(--border); background: #fff; color: var(--text); font: inherit; }
@@ -455,6 +458,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
   .episode-nav-item { width: 185px; min-width: 185px; border-right: 1px solid #ddd; }
   .episode-nav-item { width: 250px; min-width: 250px; }
   .episode-nav-item .nav-timeline-mark { display: none; }
+  .episode-nav-list { display: grid; overflow: visible; }
+  .episode-nav-item { width: 100%; min-width: 0; border-right: 0; padding: 6px 8px; }
+  .episode-nav-item.nav-item > .episode-brief { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 1px 8px; align-items: center; text-align: left; }
+  .episode-nav-item .episode-brief > strong { grid-column: 1; }
+  .episode-nav-item .episode-brief > small { grid-column: 2; }
+  .episode-nav-item .episode-brief dl, .episode-nav-item .episode-place { display: none; }
   .overview-grid { grid-template-columns: 1fr; }
   .span-two { grid-column: auto; }
   .vitals-grid { grid-template-columns: 1fr; }

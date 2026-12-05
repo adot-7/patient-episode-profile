@@ -39,7 +39,7 @@ export function chartLabelIndices(positions, plotWidth, gap = 60) {
 export function shortTimestamp(value) {
   const time = dateSortValue(value);
   if (time === null) return clean(value) || 'Date not recorded';
-  return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', ...(/\d{1,2}:\d{2}/.test(String(value)) ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}) }).format(new Date(time));
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(/\d{1,2}:\d{2}/.test(String(value)) ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}) }).format(new Date(time));
 }
 
 function sortedUnique(values) {
@@ -482,7 +482,7 @@ export function shortDate(value) {
   const date = isoDate
     ? new Date(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]))
     : new Date(String(value).replace(/\s*@\s*/, ' '));
-  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
+  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
 }
 
 export function metricSeries(readings, metric) {

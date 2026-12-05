@@ -307,6 +307,28 @@ test('open-ended latest visit does not assign future-dated or undated medication
   assert.ok(response.body.medicationCoverage.association.includes('does not establish administration'));
 });
 
+test('outpatient medication context is the visit day, not the gap to the next outpatient visit', async () => {
+  globalThis.fetch = async (input, options = {}) => {
+    if (new URL(String(input)).pathname === '/clinical-notes/list') return jsonResponse({ total_records: 0, data: [] });
+    if (new URL(String(input)).pathname === '/chiefcomplaint/dash-list/PAT123456') return jsonResponse({ data: { complaints: [] } });
+    if (new URL(String(input)).pathname === '/med/list') return jsonResponse({ data: { orders: [
+      { medication_name: 'Visit-day order', start_date: '04 FEB 2026', status: 'PENDING' },
+      { medication_name: 'Ongoing course overlapping visit', start_date: '01 FEB 2026', stop_date: '06 FEB 2026', status: 'ACTIVE' },
+      { medication_name: 'Later unrelated order', start_date: '10 FEB 2026', status: 'ACTIVE' },
+      { medication_name: 'Undated order', status: 'UNRELEASED' },
+    ] } });
+    return sansysFixtureFetch(input, options);
+  };
+  const response = await request(createApp()).get('/api/patients/PAT123456?episodeId=2-2026&includeNoteDetails=false');
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.medications.map((item) => item.medication), ['Visit-day order', 'Ongoing course overlapping visit']);
+  assert.deepEqual(response.body.unassignedMedicationOrders.map((item) => item.medication), ['Later unrelated order', 'Undated order']);
+  assert.equal(response.body.medicationCoverage.medicationWindowFrom, '2026-02-04');
+  assert.equal(response.body.medicationCoverage.medicationWindowTo, '2026-02-04');
+  assert.equal(response.body.medicationCoverage.openEndedWindow, false);
+  assert.equal(response.body.medicationCoverage.undatedOrders, 1);
+});
+
 test('lightweight episode requests fetch no note details and concurrent identical requests share upstream work', async () => {
   const [first, second] = await Promise.all([request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false'), request(createApp()).get('/api/patients/TEST-PROFILE-1?episodeId=1-2025&includeNoteDetails=false')]);
   assert.equal(first.status, 200); assert.equal(second.status, 200);

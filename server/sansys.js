@@ -145,7 +145,10 @@ function medicationWindowStatus(medication, episode) {
   const start = parseLooseDate(medication.startDate);
   const stop = parseLooseDate(medication.stopDate);
   const windowStart = parseLooseDate(episode?.startDate);
-  const windowEnd = parseLooseDate(episode?.dateTo);
+  // Outpatient context is the visit day, not every day until the next OP visit.
+  // Inpatient boundaries still use the inferred next IP visit when available.
+  const outpatient = episode?.visitType === 'outpatient';
+  const windowEnd = outpatient ? windowStart : parseLooseDate(episode?.dateTo);
   if (!start && !stop) return { matched: false, reason: 'order date not recorded' };
   if (!windowStart) return { matched: false, reason: 'visit date not recorded' };
   const courseStart = start || stop;
@@ -153,7 +156,7 @@ function medicationWindowStatus(medication, episode) {
   if (courseEnd < windowStart) return { matched: false, reason: 'order course ends before visit window' };
   if (windowEnd && courseStart > windowEnd) return { matched: false, reason: 'order course starts after visit window' };
   if (!windowEnd && start && start > windowStart) return { matched: false, reason: 'visit end boundary unknown; order starts after visit date' };
-  return { matched: true, reason: windowEnd ? 'order dates overlap inferred visit window' : 'order started on/before open visit window; stay boundary unknown' };
+  return { matched: true, reason: outpatient ? 'order course overlaps outpatient visit day' : windowEnd ? 'order dates overlap inferred inpatient visit window' : 'order started on/before open inpatient visit window; stay boundary unknown' };
 }
 
 function partitionMedicationOrders(orders, episode) {
@@ -705,7 +708,7 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
       backgroundHistory: extractBackgroundHistory(notes),
       allergies: { ...base.allergies, items: mergeFacts(base.allergies.items, facts.allergies, 'allergies') },
       noteCoverage: enriched.coverage,
-      medicationCoverage: { ...base.medicationCoverage, unassignedOrders: medicationPartition.unassigned.length, openEndedWindow: !base.episode.dateTo },
+      medicationCoverage: { ...base.medicationCoverage, unassignedOrders: medicationPartition.unassigned.length, openEndedWindow: base.episode.visitType !== 'outpatient' && !base.episode.dateTo },
       activeMedications: merged.medications.filter((item) => clean(item.status).toLowerCase() === 'active'),
       dischargeMedications: merged.medications.filter((item) => clean(item.status).toLowerCase() === 'active' && !/(infusion|injection|\binj\b|\biv\b|intraven|vial|ampoule|\bamp\b|dextrose|saline|chemotherapy|dressing)/i.test(`${item.medication} ${item.service} ${item.route}`)),
     };
@@ -770,9 +773,12 @@ async function fetchEpisodeUncached(dfn, requestedEpisodeId, options = {}) {
       excludedOutsideWindow: listOf(medicationsRaw, 'orders').length - endpointMedications.length,
       unassignedOrders: medicationPartition.unassigned.length,
       laterOrdersOnOpenVisit: medicationPartition.unassigned.filter((item) => item.temporalAssociation === 'visit end boundary unknown; order starts after visit date').length,
-      openEndedWindow: !episode.dateTo,
+      openEndedWindow: episode.visitType !== 'outpatient' && !episode.dateTo,
+      medicationWindowFrom: episode.startDate || '',
+      medicationWindowTo: episode.visitType === 'outpatient' ? episode.startDate || '' : episode.dateTo || '',
+      windowMeaning: episode.visitType === 'outpatient' ? 'Outpatient visit-day overlap; a course may begin before or continue after the visit.' : 'Inpatient interval inferred from this visit to the day before the next inpatient visit; an open interval has no verified end.',
       visitType: episode.visitType || 'recorded',
-      association: 'Requested visit plus inferred start/stop overlap with fallback date window; source rows may not contain an episode ID. Orders on an open-ended visit after its start date remain unassigned because the stay end is unknown. Order association does not establish administration or indication.',
+      association: 'Requested visit plus medication start/stop overlap with the stated visit window; source rows may not contain an episode ID. Later and undated orders remain unassigned. Order association does not establish administration or indication.',
     },
     activeMedications: medications.filter((item) => [item.status, ...(item.statuses || [])].some((status) => clean(status).toLowerCase() === 'active')),
     dischargeMedications: medications.filter((item) => [item.status, ...(item.statuses || [])].some((status) => clean(status).toLowerCase() === 'active') && !/(infusion|injection|\binj\b|\biv\b|intraven|vial|ampoule|\bamp\b|dextrose|saline|chemotherapy|dressing)/i.test(`${item.medication} ${item.service} ${item.route}`)),

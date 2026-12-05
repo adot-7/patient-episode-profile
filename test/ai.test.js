@@ -119,9 +119,10 @@ test('longitudinal AI groups diagnoses and maintains chronology without a redund
     const extracted = extractionResponse(prompt);
     if (extracted) return extracted;
     assert.equal(body.max_tokens, 3600);
-    assert.ok(prompt.indexOf('earlier-episode') < prompt.indexOf('later-episode'));
+    assert.ok(prompt.indexOf('Episode 1') < prompt.indexOf('Episode 2'));
+    assert.doesNotMatch(prompt, /earlier-episode|later-episode/);
     assert.match(prompt, /do not predict|Do not predict/);
-    assert.match(prompt, /Do not reduce the story to only the first and latest/);
+    assert.match(prompt, /from earliest through intermediate visits to latest/);
     assert.match(prompt, /Former smoker/);
     assert.match(prompt, /Platelets/);
     assert.match(prompt, /No lab values|no lab values/i);
@@ -212,9 +213,11 @@ test('longitudinal trimming protects sparse fetched note bodies and exposes actu
     sent = JSON.parse(prompt.split('\n\n').at(-1));
     const notePayload = JSON.parse(prompt.split('\n\n').at(-2));
     const fullNotes = notePayload.noteEvidence;
+    assert.deepEqual(sent.slice(0, 2).map((record) => record.episode.id), ['Episode 1', 'Episode 2']);
+    assert.doesNotMatch(prompt, /"(?:id|episodeId)":"visit-\d+"/);
     assert.equal(fullNotes.length, 4);
     assert.ok(fullNotes.every((note) => note.content.endsWith('Medication NOT ADMINISTERED because approval was not given.') && !note.truncated));
-    assert.ok(fullNotes.every((note) => note.sourceEpisodeIds.length === 5));
+    assert.ok(fullNotes.every((note) => note.sourceEpisodeIds.length === 5 && note.sourceEpisodeIds.every((id) => /^Episode \d+$/.test(id))));
     assert.equal(sent[0].inputCoverage.notes.available, 200);
     assert.equal(sent[0].inputCoverage.notes.bodiesAvailable, 4);
     assert.equal(sent[0].inputCoverage.medications.available, 120);

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { displayClinicalText } from '../client/src/displayData.js';
+import { shortDate, shortTimestamp } from '../client/src/profileData.js';
+
+test('clinical display uses readable month dates and chronological episode labels without changing note citations', () => {
+  const numbers = new Map([['1-1', 1], ['2-509013', 5]]);
+  const display = displayClinicalText('Inpatient visit 1-1 began 2025-05-25; Episode 2-509013 had stopDate 2026-11-02 [Naa11bb22cc33].', numbers);
+  assert.match(display, /Episode 1 began 25 May 2025/);
+  assert.match(display, /Episode 5 had order end 2 Nov 2026/);
+  assert.match(display, /\[Naa11bb22cc33\]/);
+  assert.doesNotMatch(display, /\b1-1\b|2-509013|2025-05-25|stopDate/);
+  assert.match(shortTimestamp('2026-03-05 09:30'), /5 Mar 2026.*09:30/);
+  assert.equal(shortDate('2026-03-25'), '25 Mar 2026');
+});
