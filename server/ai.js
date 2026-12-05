@@ -307,7 +307,7 @@ function minuteLimitDelay(response, message, estimatedTokens) {
 }
 
 async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProgress) {
-  const model = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const reasoning = process.env.GEMINI_REASONING_EFFORT || (/flash-lite/i.test(model) ? 'minimal' : 'low');
   const estimatedTokens = Math.ceil((prompt.length + (schema ? NOTE_SELECTION_PROMPT : SYSTEM_PROMPT).length + JSON.stringify(schema || summarySchema(headings)).length) / 2.5);
   for (let attempt = 0; attempt < 3; attempt += 1) {

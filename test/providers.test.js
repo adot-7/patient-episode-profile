@@ -354,18 +354,18 @@ test('Gemini sends all 219 notes in one synthesis request when the source fits',
   assert.equal(result.usage.inputTokens, 154321);
 });
 
-test('Gemini uses the selected free-tier Flash model by default', async () => {
+test('Gemini uses the selected higher-quota free-tier Flash-Lite model by default', async () => {
   process.env.AI_PROVIDER = 'gemini';
   process.env.GEMINI_API_KEY = 'fixture-google-key';
   delete process.env.GEMINI_MODEL;
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
-    assert.equal(body.model, 'gemini-3.6-flash');
-    assert.equal(body.reasoning_effort, 'low');
+    assert.equal(body.model, 'gemini-3.5-flash-lite');
+    assert.equal(body.reasoning_effort, 'minimal');
     const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.', item2: '' }])) };
     return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
   };
-  assert.equal((await generateEpisodeSummary(patient)).model, 'gemini-3.6-flash');
+  assert.equal((await generateEpisodeSummary(patient)).model, 'gemini-3.5-flash-lite');
 });
 
 test('Gemini waits for a per-minute quota reset and retries that request only', async () => {

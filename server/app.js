@@ -22,7 +22,7 @@ export function createApp() {
   const mountPath = appMountPath();
   const apiPath = `${mountPath}/api` || '/api';
 
-  app.get(`${apiPath}/health`, (_req, res) => res.json({ ok: true, service: 'patient-episode-profile', aiProvider: process.env.AI_PROVIDER || 'auto', aiModel: process.env.GEMINI_MODEL || 'gemini-3.6-flash', notePipeline: 'all-notes-hierarchical-v2', noteSynthesisChars: Number(process.env.NOTE_SYNTHESIS_CHARS || 600000), noteBatchChars: Number(process.env.NOTE_BATCH_CHARS || 500000), noteDetailConcurrency: Math.max(1, Math.min(16, Number(process.env.NOTE_DETAIL_CONCURRENCY || 8))), geminiTpm: Number(process.env.GEMINI_TPM || 250000), revision: process.env.RENDER_GIT_COMMIT || process.env.APP_REVISION || null }));
+  app.get(`${apiPath}/health`, (_req, res) => res.json({ ok: true, service: 'patient-episode-profile', aiProvider: process.env.AI_PROVIDER || 'auto', aiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', notePipeline: 'all-notes-hierarchical-v2', noteSynthesisChars: Number(process.env.NOTE_SYNTHESIS_CHARS || 600000), noteBatchChars: Number(process.env.NOTE_BATCH_CHARS || 500000), noteDetailConcurrency: Math.max(1, Math.min(16, Number(process.env.NOTE_DETAIL_CONCURRENCY || 8))), geminiTpm: Number(process.env.GEMINI_TPM || 250000), revision: process.env.RENDER_GIT_COMMIT || process.env.APP_REVISION || null }));
   app.get(`${apiPath}/health/sansys`, async (_req, res, next) => {
     try {
       res.json(await checkSansysConnection());
