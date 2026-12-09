@@ -25,6 +25,7 @@ export function clearSansysCaches() {
 
 const asText = (value) => (value === null || value === undefined ? '' : String(value));
 const clean = (value) => asText(value).replace(/\s+/g, ' ').trim();
+const isRecordedAllergen = (value) => Boolean(clean(value)) && !/^(?:no allergy assessment|no known allergies|no known drug allergies|nkda|nka|not assessed|not recorded|unknown|allergy status unknown)$/i.test(clean(value));
 const encoded = (value) => encodeURIComponent(String(value));
 
 class SansysError extends Error {
@@ -574,14 +575,17 @@ export function factsFromNotes(notes) {
     ]) {
       (Array.isArray(value) ? value : []).forEach((item, index) => facts[key].push(mapper(item, noteFact(key, index))));
     }
-    (Array.isArray(objects.allergies) ? objects.allergies : []).forEach((item, index) => facts.allergies.push({
-      allergy: clean(item.allergy ?? item.allergy_name),
-      reaction: asText(item.reaction ?? item.natureOfReaction ?? item.nature),
-      symptoms: asText(item.symptoms),
-      date: dateValue(item.date ?? item.entry_datetime),
-      provenance: [noteFact('allergies', index)],
-      needsVerification: true,
-    }));
+    (Array.isArray(objects.allergies) ? objects.allergies : []).forEach((item, index) => {
+      if (!isRecordedAllergen(item.allergy ?? item.allergy_name)) return;
+      facts.allergies.push({
+        allergy: clean(item.allergy ?? item.allergy_name),
+        reaction: asText(item.reaction ?? item.natureOfReaction ?? item.nature),
+        symptoms: asText(item.symptoms),
+        date: dateValue(item.date ?? item.entry_datetime),
+        provenance: [noteFact('allergies', index)],
+        needsVerification: true,
+      });
+    });
     (Array.isArray(objects.vitals) ? objects.vitals : []).forEach((item, index) => facts.vitals.push({
       dateTime: dateValue(item.date_time ?? item.entry_datetime),
       measurements: [{
@@ -647,7 +651,7 @@ export async function fetchPatientShell(dfn, requestedEpisodeId = '') {
     symptoms: asText(item.symptoms),
     date: dateValue(item.date ?? item.entry_datetime),
     provenance: [provenance('/allergies/dashboard-list/:patientIen', `data[${index}]`, null)],
-  }));
+  })).filter((item) => isRecordedAllergen(item.allergy));
   return structuredClone(writeCache(shellCache, cacheKey, {
     dfn,
     demographics: normalizeDemographics(demographics),

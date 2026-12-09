@@ -79,6 +79,7 @@ function outputInstructions(headings) {
     'Use the computed observedNumericVitalRanges if describing a range. Do not label measurements normal/abnormal, stable/unstable, or improved unless source notes explicitly do so. Missing history means undocumented, not negative.',
     'Vital parameters are displayed in a dedicated recorded Vital parameters block, one parameter per line. Never put vital signs, physiological measurements, or their ranges under Investigations or Condition and investigation trends. Those sections cover laboratory and imaging orders/results and condition history only.',
     'If a vital finding is essential to a dated course/timeline or monitoring item, cite only one vital parameter per item. Do not combine blood pressure, pulse, temperature, respiration or oxygen saturation into a single sentence/list item.',
+    'A note title or a field labelled Date of Surgery documents metadata, not that surgery occurred. Do not infer a procedure, postoperative state, complication risk, clinical evaluation or follow-up from visit labels or dates alone. No Allergy Assessment means assessment status is unknown; it is not a recorded allergen and has no implied assessment date. An empty medication response means no orders were returned, not that none were prescribed or administered.',
   ].join('\n');
 }
 
@@ -493,6 +494,27 @@ async function prepareNotes(patients, options) {
   });
 }
 
+// Visit dates, note titles, and a date-only procedure field do not establish a
+// clinical course or that a procedure actually took place.
+export function hasSubstantiveClinicalEvidence(patients) {
+  return patients.some((patient) => [
+    'diagnoses', 'problems', 'complaints', 'medications', 'labOrders', 'radOrders', 'backgroundHistory',
+  ].some((field) => patient[field]?.length)
+    || recordedVitals(patient).some((vital) => vital.measurements?.some((measurement) => String(measurement.value ?? '').trim()))
+    || (patient.notes || []).some((note) => (note.content || []).some((line) => {
+      const text = String(line || '').trim();
+      if (!text || /^(?:date of (?:surgery|procedure|operation|admission|visit)|(?:note )?date|time|author|provider|patient name|patient id|mrn|medical record number|dob|age|sex|gender|visit id|episode id|note title)\s*:/i.test(text)) return false;
+      return /[a-z]{3}/i.test(text) && text.length >= 12;
+    })));
+}
+
+async function insufficientEvidenceSummary(patients, headings, options) {
+  const packet = await prepareClinicalNotes(patients, { onProgress: options.onProgress, directLimit: Number.MAX_SAFE_INTEGER });
+  return { ...recordedEvidenceSummary(patients, headings), summaryMode: 'insufficient-evidence',
+    reason: 'Only visit metadata or non-clinical note details were returned; no evidence-based AI clinical narrative was generated.',
+    inputCoverage: { notes: packet.coverage }, noteEvidence: packet.evidence };
+}
+
 function notePipelineFailure(error, patients, headings) {
   if (error.name === 'AbortError') throw error;
   if (providerMode() !== 'gemini' || process.env.GEMINI_FACTS_FALLBACK !== 'true') throw error;
@@ -503,6 +525,7 @@ function notePipelineFailure(error, patients, headings) {
 }
 
 export async function generateEpisodeSummary(patient, options = {}) {
+  if (!hasSubstantiveClinicalEvidence([patient])) return insufficientEvidenceSummary([patient], EPISODE_HEADINGS, options);
   if (providerMode() === 'ollama') {
     const localEvidence = buildLocalEvidence([patient], EPISODE_HEADINGS);
     return callConfiguredProviders(localEvidence.prompt, 1000, EPISODE_HEADINGS, { ...options, localEvidence });
@@ -601,6 +624,7 @@ export async function generateLongitudinalSummary(episodes, options = {}) {
   const patients = (Array.isArray(episodes) ? episodes : []).filter((patient) => patient && patient.episode)
     .sort((left, right) => compareEpisodes(left.episode, right.episode));
   if (!patients.length) throw Object.assign(new Error('No loaded episode data is available for a longitudinal summary.'), { status: 400 });
+  if (!hasSubstantiveClinicalEvidence(patients)) return { ...await insufficientEvidenceSummary(patients, LONGITUDINAL_HEADINGS, options), episodeCount: patients.length };
   const localEvidence = providerMode() === 'ollama' ? buildLocalEvidence(patients, LONGITUDINAL_HEADINGS) : null;
   let packet;
   if (!localEvidence) {

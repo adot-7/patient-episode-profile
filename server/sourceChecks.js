@@ -39,6 +39,8 @@ export function sourceClaimIssues(sections, patients) {
   const medications = patients.flatMap((patient) => patient.medications || []);
   const allergies = patients.flatMap((patient) => patient.allergies?.items || []).map((item) => clean(item.allergy).toLowerCase()).filter(Boolean);
   const notesPresent = patients.some((patient) => patient.notes?.some((note) => note.content?.length));
+  const surgeryDateOnly = patients.some((patient) => patient.notes?.some((note) => (note.content || []).some((line) => /^date of (?:surgery|operation|procedure)\s*:/i.test(clean(line)))))
+    && !patients.some((patient) => patient.notes?.some((note) => (note.content || []).some((line) => /^(?:procedure performed|operation performed|operative findings|surgical procedure|surgery performed)\s*:/i.test(clean(line)))));
   const resultsPresent = patients.some((patient) => patient.labOrders?.some((order) => !isVitalMeasurementOrder(order) && order.results?.length));
   const primaryPresent = patients.some((patient) => patient.diagnoses?.some((item) => item.isPrimary));
   const vitalDates = new Set(patients.flatMap(recordedVitals).map((vital) => sourceDate(vital.dateTime)).filter(Boolean));
@@ -82,6 +84,8 @@ export function sourceClaimIssues(sections, patients) {
   for (const section of sections) {
     for (const item of section.items) {
       if (section.title === 'Monitoring considerations' && /\b(?:will|definitely|certainly|inevitably)\s+(?:develop|progress|worsen|deteriorate|recover|resolve|experience|occur)\b/i.test(item)) issues.push('Possible risks must not be presented as certain future outcomes. Qualify them as evidence-linked concerns for review.');
+      if (surgeryDateOnly && (/\b(?:underwent|performed)\b.{0,60}\b(?:surgery|procedure|operation)\b/i.test(item) || /\bpost[- ]?operat|\bsurgical site complications?\b/i.test(item))) issues.push('A surgery date or procedure-note title alone does not establish a performed procedure or postoperative complications.');
+      if (!medications.length && !notesPresent && /\bno medication orders? (?:were |was )?(?:prescribed|started|stopped|administered)\b/i.test(item)) issues.push('No orders were returned; do not claim no medication was prescribed or administered.');
       if (section.title === 'Monitoring considerations' && /\b(?:possible|potential) complications? (?:could|may) occur\b|\b(?:could|may) be (?:a )?possible (?:allergy )?risk\b/i.test(item)) issues.push('Name the specific possible concern supported by the dated evidence; a generic risk statement is not useful.');
       if (section.title === 'Monitoring considerations' && /\b(?:may|could|possible|risk|concern)\b/i.test(item) && !datesFromText(item).length && !/not recorded|not supplied|insufficient evidence/i.test(item)) issues.push('Every possible risk concern must cite a recorded source event date, not just a condition name.');
       if (section.title === 'Monitoring considerations' && /\ballerg(?:y|ies|en)\b/i.test(item) && allergies.length && !allergies.some((name) => item.toLowerCase().includes(name))) issues.push('An allergy risk must copy the exact recorded allergen name, including its spelling.');
@@ -103,6 +107,7 @@ export function sourceClaimIssues(sections, patients) {
         if (status?.toUpperCase() === 'ACTIVE') issues.push(`${name} is only recorded as ${[...recordedStatuses].join('/')} in these sources; do not call it ACTIVE or expand another problem into it.`);
       }
       const dates = datesFromText(item);
+      if (/no allergy assessment/i.test(item) && dates.length) issues.push('No Allergy Assessment is an undated source status, not a dated allergy event.');
       if (section.title === 'Monitoring considerations' && /\b(?:may|could|possible|risk|concern)\b/i.test(item) && dates.length && !dates.some((date) => eventDates.has(date))) issues.push('A possible risk must cite an actual recorded event date, not a future or unsupported date.');
       const vitalsAbsent = /\bno\b.*\bvital|\bvitals? (?:are |were )?not\b/i.test(item);
       if (!vitalsAbsent && !/\borders?\b/i.test(item) && dates.length && mentionsVitalParameters(item) && dates.some((date) => !vitalDates.has(date))) issues.push('The cited date range for vital observations includes a date with no supplied vital measurement; do not use laboratory/radiology order dates as vital dates.');

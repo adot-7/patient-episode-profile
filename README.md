@@ -60,6 +60,8 @@ The second demo visit has a **note-only presentation and diagnosis**: “Chest t
 
 **AI versus source formatting:** API diagnoses, problems, allergies, orders, results and vitals are normalized and grouped deterministically. Explicitly labelled chief-complaint and history lines, plus structured note patient objects, are extracted from note details with their provenance; a generic assessment sentence is not automatically converted into a confirmed diagnosis. AI synthesizes the overall clinical story, condition/investigation and medication narratives, and tentative risk outlook from those records and source-linked note text. For large note sets it selects source passages before synthesis. AI output remains a draft; opaque evidence IDs stay in the collapsed source areas rather than the reading text.
 
+When the supplied chart contains only visit labels, empty notes, or note metadata such as a `Date of Surgery` field without a documented procedure or clinical findings, the app does not ask a model to invent a story or risk outlook. It labels the evidence insufficient, retains the source-note coverage, and shows recorded visit facts instead. `No Allergy Assessment` and similar endpoint placeholders remain assessment statuses, not allergens. An empty medication response is not evidence that no treatment was prescribed or given.
+
 ## AI episode summaries
 
 ### Local, no API credits

@@ -36,6 +36,14 @@ test('monitoring permits qualified possible risks but rejects certain future out
   assert.deepEqual(sourceClaimIssues([{ title: 'Monitoring considerations', items: ['Sulfonamide antibiotics allergy recorded on 2024-05-01 could affect future prescribing.'] }], [source]), []);
 });
 
+test('a surgery date and absent medication orders do not prove procedures, postoperative risk or non-prescribing', () => {
+  const sparse = { episode: { id: 'sparse', startDate: '2026-12-07' }, notes: [{ dateOfEntry: '2026-12-07', title: 'Procedure note', content: ['Date of Surgery : 2026-12-07'] }], medications: [] };
+  const claims = [{ title: 'Overall clinical story', items: ['The patient underwent a cardiology procedure on 2026-12-07.'] }, { title: 'Monitoring considerations', items: ['Postoperative surgical site complications could occur on 2026-12-07.'] }];
+  assert.ok(sourceClaimIssues(claims, [sparse]).some((issue) => /does not establish a performed procedure/.test(issue)));
+  assert.ok(sourceClaimIssues([{ title: 'Medication course', items: ['No medication orders were prescribed on 2026-12-07.'] }], [{ ...sparse, notes: [] }]).some((issue) => /No orders were returned/.test(issue)));
+  assert.ok(sourceClaimIssues([{ title: 'Monitoring considerations', items: ['No Allergy Assessment on 2026-12-07 may require follow-up.'] }], [sparse]).some((issue) => /undated source status/.test(issue)));
+});
+
 test('sodium laboratory mentions do not borrow sodium chloride medication dates', () => {
   const source = { ...patient, medications: [{ medication: 'SODIUM CHLORIDE UD 0.9% 100ML', startDate: '2026-11-05', status: 'ACTIVE' }],
     labOrders: [{ name: 'Serum sodium', orderDateTime: '2026-11-02', results: [{ name: 'Sodium', value: '138', unit: 'mmol/L', dateTime: '2026-11-02' }] }] };

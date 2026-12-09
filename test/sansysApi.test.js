@@ -229,6 +229,17 @@ test('profile API loads selected episode collections, notes, and source provenan
   assert.ok(fetchCalls.some((call) => call === 'GET /clinical-notes/view/NOTE-1'));
 });
 
+test('an allergy assessment placeholder is not a patient allergen and retains original source indexes', async () => {
+  globalThis.fetch = async (input, options) => new URL(String(input)).pathname === '/allergies/dashboard-list/TEST-PROFILE-1'
+    ? jsonResponse({ status: 'No Allergy Assessment', data: [{ allergy: 'No Allergy Assessment' }, { allergy: 'Penicillin', symptoms: 'Rash' }] })
+    : sansysFixtureFetch(input, options);
+  const response = await request(createApp()).get('/api/patients/TEST-PROFILE-1/shell');
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.allergies.items.map((item) => item.allergy), ['Penicillin']);
+  assert.equal(response.body.allergies.items[0].provenance[0].path, 'data[1]');
+  assert.equal(response.body.allergies.status, 'No Allergy Assessment');
+});
+
 test('profile API honors an EHR-provided episode when discovery only has the placeholder visit', async () => {
   const response = await request(createApp()).get('/api/patients/EXPLICIT-EPISODE/shell?episodeId=1-7788');
   assert.equal(response.status, 200);

@@ -13,7 +13,7 @@ process.env.GEMINI_MIN_INTERVAL_MS = '0';
 process.env.GEMINI_TPM = '0';
 delete process.env.ANTHROPIC_API_KEY;
 
-const { generateEpisodeSummary, generateLongitudinalSummary, formatStructuredSummary } = await import('../server/ai.js');
+const { generateEpisodeSummary, generateLongitudinalSummary, formatStructuredSummary, hasSubstantiveClinicalEvidence } = await import('../server/ai.js');
 const originalFetch = globalThis.fetch;
 const episodeHeadings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
 const longitudinalHeadings = ['Overall clinical story', 'Condition and investigation trends', 'Medication course', 'Recorded background', 'Monitoring considerations'];
@@ -102,7 +102,7 @@ test('falls back to Anthropic Haiku when BharatCode fails', async () => {
     };
   };
 
-  const result = await generateEpisodeSummary({ episode: { id: '2-3' }, demographics: {}, notes: [] });
+  const result = await generateEpisodeSummary({ episode: { id: '2-3' }, demographics: {}, complaints: [{ name: 'Recorded symptom' }], notes: [] });
 
   assert.equal(calls.length, 2);
   assert.equal(result.provider, 'anthropic');
@@ -145,7 +145,7 @@ test('longitudinal AI keeps chronology and risk instructions without a duplicate
 test('both provider failures produce an actionable error without a fabricated summary', async () => {
   process.env.ANTHROPIC_API_KEY = 'invalid-key';
   globalThis.fetch = async (url) => ({ ok: false, status: String(url).includes('anthropic') ? 401 : 503, text: async () => 'provider unavailable' });
-  await assert.rejects(generateLongitudinalSummary([{ episode: { id: '1-1' } }]), (error) => error.status === 502 && /Anthropic authentication failed/.test(error.message));
+  await assert.rejects(generateLongitudinalSummary([{ episode: { id: '1-1' }, complaints: [{ name: 'Recorded symptom' }] }]), (error) => error.status === 502 && /Anthropic authentication failed/.test(error.message));
 });
 
 test('structured summaries require every longitudinal section without duplicating source diagnoses', () => {
@@ -164,7 +164,7 @@ test('truncated provider output falls back instead of becoming a ready summary',
   globalThis.fetch = async (url) => ({ ok: true, json: async () => String(url).includes('anthropic')
     ? { stop_reason: 'end_turn', content: [{ type: 'text', text: structuredResponse(episodeHeadings, 'Complete fallback.') }] }
     : { choices: [{ finish_reason: 'length', message: { content: 'Presentation only, cut off' } }] } });
-  const result = await generateEpisodeSummary({ episode: { id: '1-1' } });
+  const result = await generateEpisodeSummary({ episode: { id: '1-1' }, complaints: [{ name: 'Recorded symptom' }] });
   assert.equal(result.provider, 'anthropic');
   assert.equal(result.sections.at(-1).title, 'Follow-up / Open Items');
 });
@@ -180,7 +180,26 @@ test('fixed-slot output normalizes into complete sections and rejects JSON null'
 test('Anthropic billing failure is distinguishable from an invalid API key', async () => {
   process.env.ANTHROPIC_API_KEY = 'fixture-key';
   globalThis.fetch = async (url) => ({ ok: false, status: String(url).includes('anthropic') ? 400 : 503, text: async () => String(url).includes('anthropic') ? 'Your credit balance is too low to access the Anthropic API.' : 'Model unavailable' });
-  await assert.rejects(generateEpisodeSummary({ episode: { id: '1-1' } }), (error) => /Anthropic has insufficient API credits/.test(error.message) && !/authentication failed/.test(error.message));
+  await assert.rejects(generateEpisodeSummary({ episode: { id: '1-1' }, complaints: [{ name: 'Recorded symptom' }] }), (error) => /Anthropic has insufficient API credits/.test(error.message) && !/authentication failed/.test(error.message));
+});
+
+test('visit labels and a surgery date alone return recorded facts instead of fabricated clinical synthesis', async () => {
+  globalThis.fetch = async () => { throw new Error('A sparse chart must not call an AI provider.'); };
+  const empty = { episodeId: 'sparse-1', episode: { id: 'sparse-1', startDate: '2026-12-07', visitType: 'outpatient' }, notes: [], allergies: { status: 'No Allergy Assessment', items: [] }, noteCoverage: { indexComplete: true, retrievalComplete: true } };
+  const dateOnly = { episodeId: 'sparse-2', episode: { id: 'sparse-2', startDate: '2026-12-07', visitType: 'inpatient' }, notes: [{ noteIen: 'note-1', title: 'Clinical Cardiology Procedure Note', dateOfEntry: '2026-12-07 15:16', content: ['Date of Surgery : 2026-12-07'] }], noteCoverage: { indexComplete: true, retrievalComplete: true } };
+  assert.equal(hasSubstantiveClinicalEvidence([empty, dateOnly]), false);
+  for (const patients of [[empty, { ...empty, episodeId: 'sparse-3', episode: { ...empty.episode, id: 'sparse-3', visitType: 'inpatient' } }], [empty, dateOnly]]) {
+    const result = await generateLongitudinalSummary(patients);
+    assert.equal(result.provider, 'recorded');
+    assert.equal(result.summaryMode, 'insufficient-evidence');
+    assert.equal(result.sections.length, 5);
+    assert.doesNotMatch(result.summary, /underwent|postoperat|surgical site|prescribed|clinical evaluation began/i);
+    assert.equal(result.inputCoverage.notes.uniqueFetchedBodies, patients.some((patient) => patient.notes.length) ? 1 : 0);
+  }
+  const episode = await generateEpisodeSummary(dateOnly);
+  assert.equal(episode.summaryMode, 'insufficient-evidence');
+  assert.equal(episode.noteEvidence.length, 1);
+  assert.equal(hasSubstantiveClinicalEvidence([{ ...empty, complaints: [{ name: 'Fever' }] }]), true);
 });
 
 test('large episode prompts sample source measurements and orders instead of sending thousands of duplicate records', async () => {
