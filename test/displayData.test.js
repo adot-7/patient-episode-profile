@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { displayClinicalText } from '../client/src/displayData.js';
+import { allergyAssessmentText, displayClinicalText } from '../client/src/displayData.js';
 import { shortDate, shortTimestamp } from '../client/src/profileData.js';
 
 test('clinical display uses readable dates and episode labels while keeping citation IDs for source access only', () => {
@@ -12,4 +12,10 @@ test('clinical display uses readable dates and episode labels while keeping cita
   assert.doesNotMatch(display, /\b1-1\b|2-509013|2025-05-25|stopDate/);
   assert.match(shortTimestamp('2026-03-05 09:30'), /5 Mar 2026.*09:30/);
   assert.equal(shortDate('2026-03-25'), '25 Mar 2026');
+});
+
+test('an unassessed allergy status is not displayed as a negative allergy finding', () => {
+  assert.equal(allergyAssessmentText('NO_ASSESSMENT'), 'Allergy assessment not recorded; absence of allergy is not established.');
+  assert.equal(allergyAssessmentText('No Allergy Assessment'), 'Allergy assessment not recorded; absence of allergy is not established.');
+  assert.equal(allergyAssessmentText('Known allergy record'), 'Known allergy record');
 });

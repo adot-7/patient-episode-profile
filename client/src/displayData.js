@@ -11,6 +11,13 @@ export function clinicalReadingText(value) {
     .replace(/\s{2,}/g, ' ').trim();
 }
 
+export function allergyAssessmentText(value) {
+  const status = String(value ?? '').trim();
+  return /^(?:NO_ASSESSMENT|NO ALLERGY ASSESSMENT|NOT ASSESSED)$/i.test(status)
+    ? 'Allergy assessment not recorded; absence of allergy is not established.'
+    : status || 'No allergy items returned.';
+}
+
 export function displayClinicalText(value, episodeNumbers = new Map()) {
   let text = clinicalReadingText(value).replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => shortDate(date))
     .replace(/\bstartDate\b/g, 'order start').replace(/\bstopDate\b/g, 'order end');

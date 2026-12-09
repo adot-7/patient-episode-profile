@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchEpisode, fetchPatientShell, generateEpisodeSummary, generateLongitudinalSummary } from './api.js';
 import { buildPatientProfile, episodeReport, episodeSnapshot, shortDate, shortTimestamp, compareDateValues } from './profileData.js';
-import { clinicalReadingText, displayClinicalText, formatUnitExponent } from './displayData.js';
+import { allergyAssessmentText, clinicalReadingText, displayClinicalText, formatUnitExponent } from './displayData.js';
 import VitalsChart from './VitalsChart.jsx';
 import LabTrendChart from './LabTrendChart.jsx';
 import { isVitalMeasurementOrder, vitalParameterRows } from '../../shared/vitals.js';
@@ -314,7 +314,7 @@ function PatientOverview({ shell, records, profile, failedRecords, episodeNumber
         <h2>Allergy record</h2>
         {allergyEvents.length
           ? <ol className="allergy-timeline">{allergyEvents.map((allergy, index) => <li key={`${allergy.allergy}-${allergy.recordEpisodeId}-${allergy.recordDate}-${index}`}><time>{allergy.recordDate ? `Recorded ${shortTimestamp(allergy.recordDate)}` : 'Record date not supplied'}</time><div><strong>{readableSourceLabel(allergy.allergy)}</strong>{allergy.reaction && <span>Reaction: {allergy.reaction}</span>}{allergy.symptoms && <span>Recorded symptoms: {allergy.symptoms}</span>}{allergy.recordEpisodeId && <small><button type="button" className="text-link" onClick={() => onEpisode(allergy.recordEpisodeId)}>Episode {episodeNumbers.get(allergy.recordEpisodeId) || '?'}</button></small>}</div></li>)}</ol>
-          : <p>{shell?.allergies?.status || 'No allergy items returned.'}</p>}
+          : <p>{allergyAssessmentText(shell?.allergies?.status)}</p>}
       </section>
     </div>
     <Card title={longitudinal.summaryMode === 'insufficient-evidence' ? 'Risk outlook unavailable from supplied records' : 'Possible risk outlook & monitoring priorities'} eyebrow={longitudinal.summaryMode === 'insufficient-evidence' ? 'Insufficient clinical evidence' : longitudinal.provider === 'recorded' ? 'Recorded review points · AI unavailable' : 'AI-generated possible concerns · clinician review'}>

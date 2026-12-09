@@ -25,7 +25,7 @@ export function clearSansysCaches() {
 
 const asText = (value) => (value === null || value === undefined ? '' : String(value));
 const clean = (value) => asText(value).replace(/\s+/g, ' ').trim();
-const isRecordedAllergen = (value) => Boolean(clean(value)) && !/^(?:no allergy assessment|no known allergies|no known drug allergies|nkda|nka|not assessed|not recorded|unknown|allergy status unknown)$/i.test(clean(value));
+const isRecordedAllergen = (value) => Boolean(clean(value)) && !/^(?:no[_ ]assessment|no allergy assessment|no known allergies|no known drug allergies|nkda|nka|not assessed|not recorded|unknown|allergy status unknown)$/i.test(clean(value));
 const encoded = (value) => encodeURIComponent(String(value));
 
 class SansysError extends Error {
