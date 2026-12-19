@@ -4,7 +4,7 @@ import { generateEpisodeSummary } from '../server/ai.js';
 import { buildLocalEvidence } from '../server/localEvidence.js';
 
 const originalFetch = globalThis.fetch;
-const envKeys = ['AI_PROVIDER', 'AI_CACHE_MS', 'OLLAMA_MODEL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GEMINI_REASONING_EFFORT', 'GEMINI_LOCAL_FALLBACK', 'GEMINI_FACTS_FALLBACK', 'GEMINI_MIN_INTERVAL_MS', 'GEMINI_TPM', 'GEMINI_MAX_503_RETRIES', 'GEMINI_503_BACKOFF_MS', 'NOTE_SYNTHESIS_CHARS', 'NOTE_BATCH_CHARS'];
+const envKeys = ['AI_PROVIDER', 'AI_CACHE_MS', 'OLLAMA_MODEL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GEMINI_FALLBACK_MODELS', 'GEMINI_REASONING_EFFORT', 'GEMINI_LOCAL_FALLBACK', 'GEMINI_FACTS_FALLBACK', 'GEMINI_MIN_INTERVAL_MS', 'GEMINI_TPM', 'GEMINI_MAX_503_RETRIES', 'GEMINI_503_BACKOFF_MS', 'NOTE_SYNTHESIS_CHARS', 'NOTE_BATCH_CHARS'];
 let saved;
 const headings = ['Presentation', 'Hospital Course', 'Diagnoses and Problems', 'Key Medications', 'Investigations', 'Follow-up / Open Items'];
 const patient = {
@@ -32,6 +32,7 @@ beforeEach(() => {
   process.env.AI_CACHE_MS = '0';
   process.env.OLLAMA_MODEL = 'qwen2.5:7b';
   process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  delete process.env.GEMINI_FALLBACK_MODELS;
   process.env.GEMINI_MIN_INTERVAL_MS = '0';
   process.env.GEMINI_TPM = '0';
   process.env.GEMINI_MAX_503_RETRIES = '0';
@@ -414,6 +415,45 @@ test('Gemini daily free-tier quota is reported without pointless minute-level re
   await assert.rejects(generateEpisodeSummary(patient), (error) => error.reason === 'daily_quota' && error.status === 429);
   assert.equal(calls, 1);
   assert.ok(Date.now() - started < 3000);
+});
+
+test('a quota-limited model switches to the next Gemini model and is skipped on subsequent requests', async () => {
+  Object.assign(process.env, { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'fixture-failover-quota-key', GEMINI_MODEL: 'gemini-3.1-flash-lite', GEMINI_FALLBACK_MODELS: 'gemini-3.1-flash-lite, gemini-3.5-flash-lite' });
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+    const body = JSON.parse(options.body);
+    calls.push(body);
+    if (body.model === 'gemini-3.1-flash-lite') return { ok: false, status: 429, json: async () => ({ error: { message: 'Generate content requests per day limit exceeded. Please retry in 4h3m12s.' } }) };
+    const content = { sections: Object.fromEntries(headings.map((title) => [title, { item1: 'Not recorded in supplied records.' }])) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) };
+  };
+  assert.equal((await generateEpisodeSummary(patient)).model, 'gemini-3.5-flash-lite');
+  assert.equal((await generateEpisodeSummary(patient)).model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(calls.map((call) => call.model), ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(calls[1].messages, calls[0].messages);
+  assert.deepEqual(calls[1].response_format, calls[0].response_format);
+});
+
+test('unavailable Gemini models fall through to recorded facts, while auth errors stop rotation', async () => {
+  Object.assign(process.env, { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'fixture-failover-outage-key', GEMINI_FALLBACK_MODELS: 'gemini-3.5-flash', GEMINI_FACTS_FALLBACK: 'true' });
+  const calls = [];
+  globalThis.fetch = async (_url, options) => {
+    calls.push(JSON.parse(options.body).model);
+    return { ok: false, status: calls.length === 1 ? 503 : 404, json: async () => ({ error: { message: 'Model unavailable' } }) };
+  };
+  const result = await generateEpisodeSummary(patient);
+  assert.equal(result.provider, 'recorded');
+  assert.equal(result.summaryMode, 'recorded-facts');
+  assert.deepEqual(calls, ['gemini-3.5-flash-lite', 'gemini-3.5-flash']);
+  process.env.GEMINI_API_KEY = 'fixture-failover-auth-key';
+  process.env.GEMINI_FACTS_FALLBACK = 'false';
+  globalThis.fetch = async (_url, options) => {
+    calls.push(JSON.parse(options.body).model);
+    return { ok: false, status: 403, json: async () => ({ error: { message: 'Permission denied' } }) };
+  };
+  await assert.rejects(generateEpisodeSummary(patient), (error) => error.status === 403);
+  assert.deepEqual(calls.slice(2), ['gemini-3.5-flash-lite']);
 });
 
 test('an oversized Gemini input is rejected before any quota-consuming request', async () => {

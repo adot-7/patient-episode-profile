@@ -23,6 +23,7 @@ let geminiTail = Promise.resolve();
 let geminiLastRequestAt = 0;
 let geminiBlockedUntil = 0;
 const geminiTokenWindow = [];
+const geminiModelCooldowns = new Map();
 
 function providerMode() {
   return String(process.env.AI_PROVIDER || 'auto').toLowerCase().trim();
@@ -316,8 +317,11 @@ function minuteLimitDelay(response, message, estimatedTokens) {
     Number.isFinite(retryAfter) ? retryAfter * 1000 : 0));
 }
 
-async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProgress) {
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+export function configuredGeminiModels() {
+  return [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || '').split(',')].map((model) => model.trim()).filter(Boolean))].slice(0, 3);
+}
+
+async function requestGeminiModel(model, failover, prompt, apiKey, maxTokens, headings, schema, onProgress) {
   const reasoning = process.env.GEMINI_REASONING_EFFORT || (/flash-lite/i.test(model) ? 'minimal' : 'low');
   const estimatedTokens = Math.ceil((prompt.length + (schema ? NOTE_SELECTION_PROMPT : SYSTEM_PROMPT).length + JSON.stringify(schema || summarySchema(headings)).length) / 2.5);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -343,16 +347,16 @@ async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProg
       const delay = minuteLimitDelay(response, message, estimatedTokens);
       const index = geminiTokenWindow.indexOf(reservation);
       if (index >= 0) geminiTokenWindow.splice(index, 1);
-      if (delay && attempt < 2) {
+      if (!failover && delay && attempt < 2) {
         geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + delay);
         continue;
       }
-    if (response.status === 503 && attempt < Math.min(2, Math.max(0, Number(process.env.GEMINI_MAX_503_RETRIES ?? 2)))) {
+      if (!failover && response.status === 503 && attempt < Math.min(2, Math.max(0, Number(process.env.GEMINI_MAX_503_RETRIES ?? 2)))) {
         const backoff = Math.max(0, Number(process.env.GEMINI_503_BACKOFF_MS ?? 10000)) * (attempt + 1);
         geminiBlockedUntil = Math.max(geminiBlockedUntil, Date.now() + backoff);
         continue;
       }
-      throw providerError('Gemini', `returned HTTP ${response.status}${response.status === 429 ? ' (project rate limit or quota exceeded)' : ''}${message ? `: ${message}` : '.'}`, response.status >= 500 ? 502 : response.status);
+      throw Object.assign(providerError('Gemini', `returned HTTP ${response.status}${response.status === 429 ? ' (project rate limit or quota exceeded)' : ''}${message ? `: ${message}` : '.'}`, response.status >= 500 ? 502 : response.status), { upstreamStatus: response.status, retryDelayMs: delay });
     }
     const body = await response.json();
     if (Number.isFinite(body.usage?.prompt_tokens)) reservation.tokens = body.usage.prompt_tokens;
@@ -361,6 +365,34 @@ async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProg
     if (!summary) throw providerError('Gemini', 'returned no summary.');
     return { summary, model, provider: 'gemini', ...(body.usage ? { usage: { inputTokens: body.usage.prompt_tokens, outputTokens: body.usage.completion_tokens } } : {}) };
   }
+}
+
+async function requestGemini(prompt, apiKey, maxTokens, headings, schema, onProgress) {
+  const models = configuredGeminiModels();
+  const args = [prompt, apiKey, maxTokens, headings, schema, onProgress];
+  if (models.length === 1) return requestGeminiModel(models[0], false, ...args);
+  let lastError;
+  const now = Date.now();
+  for (const [key, entry] of geminiModelCooldowns) if (entry.until <= now) geminiModelCooldowns.delete(key);
+  for (const model of models) {
+    const key = `${apiKey}:${model}`;
+    const cooldown = geminiModelCooldowns.get(key);
+    if (cooldown && cooldown.until > Date.now()) {
+      lastError = cooldown.error;
+      continue;
+    }
+    try {
+      return await requestGeminiModel(model, true, ...args);
+    } catch (error) {
+      if (![429, 503, 404].includes(error.upstreamStatus)) throw error;
+      lastError = error;
+      const advertised = error.message.match(/retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*([\d.]+)s/i);
+      const retryMs = advertised ? (Number(advertised[1] || 0) * 3600 + Number(advertised[2] || 0) * 60 + Number(advertised[3])) * 1000 : 0;
+      const minimum = error.reason === 'daily_quota' ? 3600000 : error.upstreamStatus === 404 ? 900000 : error.upstreamStatus === 429 ? 60000 : 30000;
+      geminiModelCooldowns.set(key, { until: Date.now() + Math.max(minimum, error.retryDelayMs || 0, retryMs + 1000), error });
+    }
+  }
+  throw lastError;
 }
 
 async function requestConfiguredProviders(prompt, maxTokens, headings, options = {}) {
@@ -459,7 +491,7 @@ async function callConfiguredProviders(prompt, maxTokens, headings, options = {}
   const key = createHash('sha256').update(JSON.stringify({
     prompt, maxTokens, schema: options.schema, mode: providerMode(), model: MODEL, anthropicModel: ANTHROPIC_MODEL,
     ollamaModel: process.env.OLLAMA_MODEL, ollamaBase: process.env.OLLAMA_BASE_URL,
-    geminiModel: process.env.GEMINI_MODEL, geminiReasoning: process.env.GEMINI_REASONING_EFFORT, geminiLocalFallback: process.env.GEMINI_LOCAL_FALLBACK, geminiFactsFallback: process.env.GEMINI_FACTS_FALLBACK,
+    geminiModels: configuredGeminiModels(), geminiReasoning: process.env.GEMINI_REASONING_EFFORT, geminiLocalFallback: process.env.GEMINI_LOCAL_FALLBACK, geminiFactsFallback: process.env.GEMINI_FACTS_FALLBACK,
     keys: [process.env.BHARATCODE_API_KEY, process.env.OPENAI_API_KEY, process.env.LLM_API_KEY, process.env.ANTHROPIC_API_KEY, process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY],
   })).digest('hex');
   for (const [cachedKey, entry] of summaryCache) if (entry.expiresAt <= Date.now()) summaryCache.delete(cachedKey);
@@ -471,8 +503,10 @@ async function callConfiguredProviders(prompt, maxTokens, headings, options = {}
   const task = requestConfiguredProviders(prompt, maxTokens, headings, options).then((result) => {
     // Large source corpora can contain many independently reusable extraction
     // batches. Keep completed batches if a later batch hits a temporary quota.
-    while (summaryCache.size >= 256) summaryCache.delete(summaryCache.keys().next().value);
-    summaryCache.set(key, { expiresAt: Date.now() + ttl, result });
+    if (!result.fallback) {
+      while (summaryCache.size >= 256) summaryCache.delete(summaryCache.keys().next().value);
+      summaryCache.set(key, { expiresAt: Date.now() + ttl, result });
+    }
     return result;
   });
   summariesInFlight.set(key, task);
