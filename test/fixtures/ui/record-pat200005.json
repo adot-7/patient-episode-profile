@@ -1,0 +1,463 @@
+{
+  "dfn": "PAT200005",
+  "retrievedAt": "2026-12-19T19:37:24.213Z",
+  "demographics": {
+    "name": "Vikram Verma",
+    "sex": "Male",
+    "age": "42 Years 3 Months",
+    "dob": "1984-08-22",
+    "uhid": "PAT200005",
+    "ipNo": "IP2026205",
+    "ward": "MAX-SMART WARD F1",
+    "admitDate": "2026-12-07",
+    "status": "ACTIVE INPATIENT - ON WARD"
+  },
+  "episodes": [
+    {
+      "id": "1-19556254",
+      "visitType": "inpatient",
+      "label": "07 DEC, 2026 06:01 - MAX-SMART WARD F1",
+      "startDate": "2026-12-07",
+      "startDateTime": "2026-12-07T06:01:00",
+      "location": "MAX-SMART WARD F1",
+      "isCurrent": true,
+      "number": 1
+    },
+    {
+      "id": "2-60357231",
+      "visitType": "outpatient",
+      "label": "07 DEC, 2026 06:01 - Hospital_1",
+      "startDate": "2026-12-07",
+      "startDateTime": "2026-12-07T06:01:00",
+      "location": "Hospital_1",
+      "isCurrent": false,
+      "number": 2
+    }
+  ],
+  "allergies": {
+    "assessment": "recorded",
+    "items": [
+      {
+        "id": "allergy:50",
+        "episodeIds": [],
+        "source": {
+          "type": "endpoint",
+          "endpoint": "/allergies/dashboard-list/:dfn",
+          "recordId": "50"
+        },
+        "allergen": "DACARBAZINE",
+        "reactionType": "Pharmacologic",
+        "symptoms": "ALOPECIA, AGRANULOCYTOSIS",
+        "observedHistorical": "Observed",
+        "date": "2026-12-20",
+        "dateRaw": "12/20/2026, 4:48:00 AM"
+      }
+    ]
+  },
+  "diagnoses": [
+    {
+      "id": "diagnosis:106",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/diagnosis/dash/list",
+        "recordId": "106"
+      },
+      "name": "TYPHOID MENINGITIS (A01.01)",
+      "code": "A01.01",
+      "isPrimary": true,
+      "status": "",
+      "dateKind": "entered",
+      "date": "2026-12-14",
+      "dateRaw": "14 DEC, 2026 11:11"
+    },
+    {
+      "id": "diagnosis:107",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/diagnosis/dash/list",
+        "recordId": "107"
+      },
+      "name": "ESSENTIAL (PRIMARY) HYPERTENSION (I10.)",
+      "code": "I10.",
+      "isPrimary": false,
+      "status": "",
+      "dateKind": "entered",
+      "date": "2026-12-14",
+      "dateRaw": "14 DEC, 2026 11:11"
+    }
+  ],
+  "problems": [
+    {
+      "id": "problem:92",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/problems/dash-list",
+        "recordId": "92"
+      },
+      "name": "Atrial fibrillation (I48.91)",
+      "code": "I48.91",
+      "isPrimary": false,
+      "status": "ACTIVE",
+      "dateKind": "onset",
+      "date": "2026-12-14",
+      "dateRaw": "14 DEC 2026"
+    }
+  ],
+  "complaints": [],
+  "medications": [
+    {
+      "id": "med:2721",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/med/list",
+        "recordId": "2721"
+      },
+      "name": "ALOE VERA UD 10%W/W SOAP/DETERGENT",
+      "sig": "4.5GM TOP ROUTINE",
+      "status": "UNRELEASED",
+      "date": "",
+      "dateRaw": "",
+      "startDate": "",
+      "startDateRaw": "",
+      "stopDate": "",
+      "stopDateRaw": "",
+      "schedule": "ROUTINE",
+      "scheduleType": "R",
+      "service": "Inpt. Meds",
+      "orderedBy": "ADMIN, SANSYS",
+      "duration": "1 DAYS",
+      "returnedByVisits": [
+        "1-19556254"
+      ]
+    },
+    {
+      "id": "med:2722",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/med/list",
+        "recordId": "2722"
+      },
+      "name": "CALAMINE 112ML BTL LOTION",
+      "sig": "2.25GM PO BID Take after meals",
+      "status": "UNRELEASED",
+      "date": "",
+      "dateRaw": "",
+      "startDate": "",
+      "startDateRaw": "",
+      "stopDate": "",
+      "stopDateRaw": "",
+      "schedule": "BID",
+      "scheduleType": "R",
+      "service": "Inpt. Meds",
+      "orderedBy": "ADMIN, SANSYS",
+      "duration": "5 DAYS",
+      "returnedByVisits": [
+        "1-19556254"
+      ]
+    },
+    {
+      "id": "med:2723",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/med/list",
+        "recordId": "2723"
+      },
+      "name": "ARBOVIRUS EEE TITER",
+      "sig": "1 TAB PO STAT(ONE TIME ONLY)",
+      "status": "UNRELEASED",
+      "date": "",
+      "dateRaw": "",
+      "startDate": "",
+      "startDateRaw": "",
+      "stopDate": "",
+      "stopDateRaw": "",
+      "schedule": "STAT(ONE TIME ONLY)",
+      "scheduleType": "S",
+      "service": "Inpt. Meds",
+      "orderedBy": "ADMIN, SANSYS",
+      "duration": "1 DAYS",
+      "returnedByVisits": [
+        "1-19556254"
+      ]
+    },
+    {
+      "id": "med:2724",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/med/list",
+        "recordId": "2724"
+      },
+      "name": "CALAPTIN 80MG TAB",
+      "sig": "1 TABLET PO BID Take after meals",
+      "status": "UNRELEASED",
+      "date": "",
+      "dateRaw": "",
+      "startDate": "",
+      "startDateRaw": "",
+      "stopDate": "",
+      "stopDateRaw": "",
+      "schedule": "BID",
+      "scheduleType": "R",
+      "service": "Inpt. Meds",
+      "orderedBy": "ADMIN, SANSYS",
+      "duration": "5 DAYS",
+      "returnedByVisits": [
+        "1-19556254"
+      ]
+    },
+    {
+      "id": "med:2725",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/med/list",
+        "recordId": "2725"
+      },
+      "name": "JAKAVI 15MG TAB",
+      "sig": "120MG PO ONCE(ONE TIME ONLY)",
+      "status": "UNRELEASED",
+      "date": "",
+      "dateRaw": "",
+      "startDate": "",
+      "startDateRaw": "",
+      "stopDate": "",
+      "stopDateRaw": "",
+      "schedule": "ONCE(ONE TIME ONLY)",
+      "scheduleType": "S",
+      "service": "Inpt. Meds",
+      "orderedBy": "ADMIN, SANSYS",
+      "duration": "1 DAYS",
+      "returnedByVisits": [
+        "1-19556254"
+      ]
+    },
+    {
+      "id": "med:2726",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/med/list",
+        "recordId": "2726"
+      },
+      "name": "BICALPRO TAB",
+      "sig": "2.25gm PO BID(08&20HRS) Take after meals",
+      "status": "ACTIVE",
+      "date": "2026-12-14",
+      "dateRaw": "14 DEC 2026 20:00",
+      "startDate": "2026-12-14",
+      "startDateRaw": "14 DEC 2026 20:00",
+      "stopDate": "2026-12-19",
+      "stopDateRaw": "19 DEC 2026 20:00",
+      "schedule": "BID(08&20HRS)",
+      "scheduleType": "R",
+      "service": "Inpt. Meds",
+      "orderedBy": "ADMIN, SANSYS",
+      "duration": "5 DAYS",
+      "returnedByVisits": [
+        "1-19556254"
+      ]
+    }
+  ],
+  "labOrders": [],
+  "radOrders": [],
+  "vitals": [],
+  "notes": [
+    {
+      "id": "note:46950581",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/clinical-notes/list",
+        "recordId": "46950581"
+      },
+      "noteIen": "46950581",
+      "title": "Clinical Cardiology Procedure Note",
+      "dateTime": "2026-12-07T15:15:00",
+      "date": "2026-12-07",
+      "dateRaw": "07 DEC 2026 15:15",
+      "author": "Sansys Admin",
+      "status": "UNSIGNED",
+      "lines": [
+        "Procedure: we gave 1000mg paracetamol."
+      ],
+      "text": "Procedure: we gave 1000mg paracetamol."
+    },
+    {
+      "id": "note:46950582",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/clinical-notes/list",
+        "recordId": "46950582"
+      },
+      "noteIen": "46950582",
+      "title": "Clinical Cardiology Procedure Note",
+      "dateTime": "2026-12-07T15:16:00",
+      "date": "2026-12-07",
+      "dateRaw": "07 DEC 2026 15:16",
+      "author": "Sansys Admin",
+      "status": "UNSIGNED",
+      "lines": [
+        "Date of Surgery: 2026-12-07",
+        "Findings: the patient has developed an allergy to paracetamol medication"
+      ],
+      "text": "Date of Surgery: 2026-12-07\nFindings: the patient has developed an allergy to paracetamol medication"
+    },
+    {
+      "id": "note:46950583",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/clinical-notes/list",
+        "recordId": "46950583"
+      },
+      "noteIen": "46950583",
+      "title": "VTE Risk Assessment and Prophylaxis",
+      "dateTime": "2026-12-14T12:31:00",
+      "date": "2026-12-14",
+      "dateRaw": "14 DEC 2026 12:31",
+      "author": "Sansys Admin",
+      "status": "UNSIGNED",
+      "lines": [],
+      "text": ""
+    },
+    {
+      "id": "note:46950584",
+      "episodeIds": [
+        "1-19556254"
+      ],
+      "source": {
+        "type": "endpoint",
+        "endpoint": "/clinical-notes/list",
+        "recordId": "46950584"
+      },
+      "noteIen": "46950584",
+      "title": "TEST",
+      "dateTime": "2026-12-14T12:31:00",
+      "date": "2026-12-14",
+      "dateRaw": "14 DEC 2026 12:31",
+      "author": "Sansys Admin",
+      "status": "COMPLETED",
+      "lines": [],
+      "text": ""
+    }
+  ],
+  "coverage": {
+    "perEndpoint": {
+      "/diagnosis/dash/list": {
+        "ok": true,
+        "rows": 2,
+        "pages": 2,
+        "truncated": false,
+        "error": ""
+      },
+      "/patientHome/load-demographics/:dfn": {
+        "ok": true,
+        "rows": 1,
+        "pages": 1,
+        "truncated": false,
+        "error": ""
+      },
+      "/allergies/dashboard-list/:dfn": {
+        "ok": true,
+        "rows": 1,
+        "pages": 1,
+        "truncated": false,
+        "error": ""
+      },
+      "/problems/dash-list": {
+        "ok": true,
+        "rows": 1,
+        "pages": 1,
+        "truncated": false,
+        "error": ""
+      },
+      "/chiefcomplaint/dash-list/:dfn": {
+        "ok": true,
+        "rows": 0,
+        "pages": 1,
+        "truncated": false,
+        "error": ""
+      },
+      "/med/list": {
+        "ok": true,
+        "rows": 6,
+        "pages": 2,
+        "truncated": false,
+        "error": ""
+      },
+      "/lab/list": {
+        "ok": true,
+        "rows": 0,
+        "pages": 2,
+        "truncated": false,
+        "error": ""
+      },
+      "/rad/cpoe-list": {
+        "ok": true,
+        "rows": 0,
+        "pages": 2,
+        "truncated": false,
+        "error": ""
+      },
+      "/vitals/dash/load/:dfn": {
+        "ok": true,
+        "rows": 0,
+        "pages": 1,
+        "truncated": false,
+        "error": ""
+      },
+      "/clinical-notes/list": {
+        "ok": true,
+        "rows": 4,
+        "pages": 3,
+        "truncated": false,
+        "error": ""
+      },
+      "/clinical-notes/view/:ien": {
+        "ok": true,
+        "rows": 4,
+        "pages": 4,
+        "truncated": false,
+        "error": ""
+      }
+    },
+    "notes": {
+      "headers": 4,
+      "bodies": 4,
+      "empty": 2,
+      "failed": 0
+    }
+  }
+}

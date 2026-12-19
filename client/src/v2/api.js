@@ -1,0 +1,58 @@
+const API_BASE = `${import.meta.env.BASE_URL || '/'}api`;
+
+async function request(path, { signal, body } = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: body ? 'POST' : 'GET', signal,
+      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Cannot reach the clinical data service. Check the Sansys connection and try again.');
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error || `Clinical data service returned ${response.status}.`);
+  if (!data) throw new Error('The clinical data service returned an empty response. Try again.');
+  return { data, status: response.status };
+}
+
+function pause(signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(new DOMException('Aborted', 'AbortError')); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, 1000);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+// Ported from the existing client: async jobs are polled once per second.
+export async function summaryResult(response, signal, onProgress) {
+  if (response.status !== 202) return response.data;
+  const jobId = response.data.jobId;
+  if (!jobId) throw new Error('The summary service did not return a job reference.');
+  while (true) {
+    const { data: job } = await request(`/summary-jobs/${encodeURIComponent(jobId)}`, { signal });
+    onProgress?.(job.progress);
+    if (job.status === 'completed') {
+      if (!job.result) throw new Error('Summary preparation completed without a result.');
+      return job.result;
+    }
+    if (job.status === 'failed') throw new Error(job.error || 'Summary preparation failed.');
+    if (job.status === 'canceled') throw new Error('Summary preparation was canceled. Try again.');
+    await pause(signal);
+  }
+}
+
+export async function fetchRecord(dfn, signal) {
+  return (await request(`/patients/${encodeURIComponent(dfn)}/record`, { signal })).data;
+}
+export async function fetchProfile(dfn, signal, onProgress, fresh = false) {
+  const response = await request(`/patients/${encodeURIComponent(dfn)}/profile`, { signal, body: { async: true, ...(fresh ? { fresh: true } : {}) } });
+  return summaryResult(response, signal, onProgress);
+}
+export async function draftEpisode(dfn, episodeId, signal, onProgress) {
+  const response = await request(`/patients/${encodeURIComponent(dfn)}/episodes/${encodeURIComponent(episodeId)}/draft`, { signal, body: { async: true } });
+  return summaryResult(response, signal, onProgress);
+}

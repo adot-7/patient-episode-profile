@@ -2,6 +2,9 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSansysConnection, fetchEpisodePatient, fetchPatientShell } from './sansys.js';
+import { fetchPatientRecord } from './patientRecord.js';
+import { createLlmFromEnv } from './llm.js';
+import { buildEpisodeDraft, buildProfile } from './profile.js';
 import { configuredGeminiModels, generateEpisodeSummary, generateLongitudinalSummary } from './ai.js';
 import { episodeBrief } from '../shared/episodeBrief.js';
 import { buildNoteCorpus, searchNoteCorpus } from './notePipeline.js';
@@ -48,6 +51,44 @@ export function createApp() {
     } catch (error) {
       next(error);
     }
+  });
+  app.get(`${apiPath}/patients/:dfn/record`, async (req, res, next) => {
+    try {
+      res.json(await fetchPatientRecord(req.params.dfn, { fresh: req.query.fresh === 'true' }));
+    } catch (error) {
+      next(error);
+    }
+  });
+  // v2: one patient-level profile job (record → verified note facts → findings → links → narrative).
+  let llm;
+  const getLlm = () => (llm === undefined ? (llm = createLlmFromEnv()) : llm);
+  const profiles = new Map(); // dfn → last completed ProfileResult (in memory only)
+  const runProfile = async (dfn, fresh, onProgress) => {
+    onProgress({ stage: 'fetching-record' });
+    const record = await fetchPatientRecord(dfn, { fresh, onProgress });
+    const profile = await buildProfile(record, { llm: getLlm(), onProgress });
+    profiles.set(dfn, profile);
+    while (profiles.size > 20) profiles.delete(profiles.keys().next().value);
+    return profile;
+  };
+  app.post(`${apiPath}/patients/:dfn/profile`, async (req, res, next) => {
+    try {
+      const fresh = req.body?.fresh === true;
+      if (req.body?.async === true) return res.status(202).json(jobs.start(JSON.stringify(['profile', req.params.dfn, fresh]), (progress) => runProfile(req.params.dfn, fresh, progress)));
+      return res.json(await runProfile(req.params.dfn, fresh, () => {}));
+    } catch (error) { return next(error); }
+  });
+  app.post(`${apiPath}/patients/:dfn/episodes/:episodeId/draft`, async (req, res, next) => {
+    try {
+      const { dfn, episodeId } = req.params;
+      const task = async (onProgress) => {
+        const profile = profiles.get(dfn) || await runProfile(dfn, false, onProgress);
+        onProgress({ stage: 'narrative' });
+        return buildEpisodeDraft(profile.record, profile, episodeId, { llm: getLlm() });
+      };
+      if (req.body?.async === true) return res.status(202).json(jobs.start(JSON.stringify(['draft', dfn, episodeId, Date.now()]), task));
+      return res.json(await task(() => {}));
+    } catch (error) { return next(error); }
   });
   app.get(`${apiPath}/patients/:dfn`, async (req, res, next) => {
     try {

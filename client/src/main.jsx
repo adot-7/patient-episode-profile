@@ -1,7 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.jsx';
-import './theme.css';
+import App from './v2/App.jsx';
+import './v2/styles.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

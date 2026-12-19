@@ -1,0 +1,1 @@
+{"success":true,"status":"NO_ASSESSMENT","message":"Allergies loaded successfully","total_records":1,"data":[{"id":"50","allergy":"DACARBAZINE","natureOfReaction":"Pharmacologic","symptoms":"ALOPECIA, AGRANULOCYTOSIS","observedHistorical":"Observed","originator":"ADMIN, SANSYS","date":"12/20/2026, 4:48:00 AM","canCancel":true,"canView":true}]}
