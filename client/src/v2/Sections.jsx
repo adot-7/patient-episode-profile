@@ -1,55 +1,66 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { inEpisode } from './data.js';
-import SectionRows from './SectionRows.jsx';
+import React, { useState } from 'react';
+import SectionRows, { RowSources } from './SectionRows.jsx';
 import Vitals from './Vitals.jsx';
-import { sourceName } from './format.js';
+import PredictiveAnalysis from './PredictiveAnalysis.jsx';
+import Status from './Status.jsx';
+import { clinicalName, formatDate, sourceName } from './format.js';
 
 const sectionEndpoints = {
   medications: ['/med/list'], diagnoses: ['/diagnosis/', '/problems/'], allergies: ['/allergies/'],
-  presentation: ['/chiefcomplaint/'], results: ['/vitals/', '/lab/', '/rad/'],
+  presentation: ['/chiefcomplaint/'], 'vital-signs': ['/vitals/'], 'results-history': ['/lab/', '/rad/', '/clinical-notes/'],
 };
 
-function Orders({ rows, ...props }) {
-  const [expanded, setExpanded] = useState(false);
-  return <section className="orders-section"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span>{expanded ? '−' : '+'}</span>Lab &amp; imaging orders ({rows.length}) — results are not available through this API</button>
-    {expanded && <SectionRows rows={rows} {...props} emptyMessage="No lab or imaging orders returned for this view." />}
+function SectionCard({ id, title, count, record, loading, error, children, empty }) {
+  const issues = Object.entries(record?.coverage?.perEndpoint || {}).filter(([endpoint, data]) =>
+    sectionEndpoints[id]?.some((path) => endpoint.includes(path)) && (!data.ok || data.truncated));
+  return <section id={id} className={`card chart-card ${empty ? 'compact-empty' : ''}`} aria-labelledby={`${id}-heading`}>
+    <div className="card-heading"><h2 id={`${id}-heading`}>{title}</h2><span className="muted">{count} {id === 'vital-signs' ? (count === 1 ? 'reading' : 'readings') : (count === 1 ? 'entry' : 'entries')}</span></div>
+    {issues.map(([endpoint, data]) => <p key={endpoint} className="notice amber">{sourceName(endpoint)} {data.ok ? 'returned a partial response. This list may be incomplete.' : 'could not be loaded. Available evidence is shown below.'}</p>)}
+    {loading && !record ? <p className="empty-state" role="status">Loading chart records…</p> : !record && error ? <p className="empty-state">Chart entries are unavailable. {error}</p> : children}
   </section>;
 }
 
-export default function Sections({ sections = {}, record, episodeId, factsById, onSource, loading, error }) {
-  const [active, setActive] = useState('medications');
-  const tabRefs = useRef({});
-  const filtered = useMemo(() => Object.fromEntries(Object.entries(sections).map(([key, rows]) => [key, rows.filter((row) => inEpisode(row, episodeId))])), [sections, episodeId]);
-  const vitals = useMemo(() => (record?.vitals || []).filter((row) => inEpisode(row, episodeId)), [record, episodeId]);
-  const orders = useMemo(() => [...(record?.labOrders || []), ...(record?.radOrders || [])].filter((row) => inEpisode(row, episodeId)).map((row) => ({ ...row, origin: 'record', factIds: [row.id] })), [record, episodeId]);
-  const tabs = [
-    { key: 'medications', label: 'Medications', rows: filtered.medications || [], always: true },
-    { key: 'diagnoses', label: 'Diagnoses', rows: filtered.diagnoses || [], always: true },
-    { key: 'allergies', label: 'Allergies', rows: filtered.allergies || [], always: true },
-    { key: 'presentation', label: 'Presentation', rows: filtered.presentation || [] },
-    { key: 'results', label: 'Results & vitals', rows: filtered.results || [], extra: vitals.length + orders.length },
-    { key: 'procedures', label: 'Procedures & plans', rows: [...(filtered.procedures || []), ...(filtered.plans || [])] },
-    { key: 'history', label: 'History', rows: filtered.history || [] },
-  ].filter((tab) => tab.always || tab.rows.length || tab.extra);
-  const selected = tabs.find((tab) => tab.key === active) || tabs[0];
-  const coverageIssues = Object.entries(record?.coverage?.perEndpoint || {}).filter(([endpoint, data]) =>
-    sectionEndpoints[selected.key]?.some((path) => endpoint.includes(path)) && (!data.ok || data.truncated));
-  const common = { factsById, onSource, episodes: record?.episodes || [] };
-  const handleKey = (event, index) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const target = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-    setActive(tabs[target].key); tabRefs.current[tabs[target].key]?.focus();
-  };
-  return <section className="card sections-card" aria-labelledby="sections-heading"><div className="card-heading"><h2 id="sections-heading">Chart sections</h2><span className="muted">{episodeId ? 'This episode' : 'All episodes'}</span></div>
-    <div className="tabs" role="tablist" aria-label="Chart sections">{tabs.map((tab, index) => <button type="button" role="tab" id={`tab-${tab.key}`} aria-controls={`panel-${tab.key}`} aria-selected={selected.key === tab.key} tabIndex={selected.key === tab.key ? 0 : -1} ref={(element) => { tabRefs.current[tab.key] = element; }} key={tab.key} onClick={() => setActive(tab.key)} onKeyDown={(event) => handleKey(event, index)}>{tab.label}<span className="tab-count">{tab.rows.length + (tab.extra || 0)}</span></button>)}</div>
-    <div role="tabpanel" id={`panel-${selected.key}`} aria-labelledby={`tab-${selected.key}`} tabIndex="0" className="tab-panel">
-      {coverageIssues.map(([endpoint, data]) => <p key={endpoint} className="notice amber">{sourceName(endpoint)} {data.ok ? 'returned a partial response. This list may be incomplete.' : 'could not be loaded. Available evidence is shown below.'}</p>)}
-      {loading && !record ? <p className="empty-state" role="status">Loading chart records…</p> : !record && error ? <p className="notice error">Chart sections are unavailable. {error}</p> : <>
-        {selected.key === 'results' && <p className="section-intro">{selected.rows.length} note-derived results · {vitals.length} vital readings · {orders.length} orders (no results supplied)</p>}
-        <SectionRows key={`${selected.key}-${episodeId || 'all'}`} rows={selected.rows} medication={selected.key === 'medications'} {...common} emptyMessage={selected.key === 'results' ? 'No note-derived results returned for this view.' : 'No entries returned for this view.'} />
-        {selected.key === 'results' && <><Vitals key={episodeId || 'all'} readings={vitals} {...common} /><Orders key={`orders-${episodeId || 'all'}`} rows={orders} {...common} /></>}
-      </>}
-    </div>
-  </section>;
+function CompactList({ rows = [], limit = 10, factsById, onSource, emptyMessage }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!rows.length) return <p className="empty-state">{emptyMessage || 'No entries returned for this view.'}</p>;
+  return <><ul className="compact-list">{(expanded ? rows : rows.slice(0, limit)).map((row, index) => <li key={row.id || index}>
+    <div className="compact-entry"><div><strong>{clinicalName(row.name || row.allergen)}</strong>{row.isPrimary && <span className="badge neutral">Primary</span>}{row.origin === 'note' && <span className="note-tag">note only</span>}{row.category && row.category !== 'diagnosis' && row.category !== 'symptom' && <span className="entry-category muted">{clinicalName(row.category)}</span>}</div>
+      <div className="compact-meta"><span className="muted">{formatDate(row.date || row.startDate || row.dateTime)}</span><RowSources row={row} factsById={factsById} onSource={onSource} /></div></div>
+    {(row.detail || row.remark) && <p className="muted">{row.detail || row.remark}</p>}
+  </li>)}</ul>
+    {rows.length > limit && <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `Show all ${rows.length}`}</button>}
+  </>;
+}
+
+function Allergies({ rows, factsById, onSource }) {
+  if (!rows.length) return <p className="empty-state">No allergy entries returned for this view.</p>;
+  return <div className="table-wrap"><table className="clinical-table allergy-table"><caption className="sr-only">Allergens, reactions and chart sources</caption>
+    <thead><tr>{['Allergen', 'Reaction', 'Source', 'Date', 'Status / note-only'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+    <tbody>{rows.map((row, index) => <tr key={row.id || index} className={row.origin === 'note' ? 'note-row' : ''}>
+      <td><strong>{clinicalName(row.allergen || row.name)}</strong></td><td>{[row.reactionType, row.symptoms].filter(Boolean).join(' · ') || row.detail || <span className="muted">Not recorded</span>}</td>
+      <td><RowSources row={row} factsById={factsById} onSource={onSource} /></td><td className="date-cell">{formatDate(row.date || row.dateTime)}</td><td>{row.origin === 'note' ? <span className="note-tag">note only</span> : <Status status={row.status || row.observedHistorical} origin={row.origin} />}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
+function Orders({ rows, ...common }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!rows.length) return null;
+  return <div className="orders-section"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span aria-hidden="true">{expanded ? '−' : '+'}</span>Lab &amp; imaging orders ({rows.length}) — results are not available through this API</button>
+    {expanded && <CompactList rows={rows} {...common} />}
+  </div>;
+}
+
+export default function Sections({ view, record, narrative, factsById, onSource, loading, error }) {
+  const common = { factsById, onSource };
+  const card = { record, loading, error };
+  return <>
+    <SectionCard id="medications" title="Medications" count={view.medications.length} empty={!view.medications.length} {...card}>{view.medications.length ? <SectionRows rows={view.medications} medication {...common} episodes={record?.episodes || []} /> : <p className="empty-state">No medication entries returned for this view.</p>}</SectionCard>
+    <SectionCard id="diagnoses" title="Diagnoses" count={view.diagnoses.length} empty={!view.diagnoses.length} {...card}><CompactList rows={view.diagnoses} limit={12} {...common} /></SectionCard>
+    <SectionCard id="allergies" title="Allergies" count={view.allergies.length} empty={!view.allergies.length} {...card}><Allergies rows={view.allergies} {...common} /></SectionCard>
+    <PredictiveAnalysis narrative={narrative} {...common} />
+    <SectionCard id="vital-signs" title="Vital signs" count={view.vitals.length} empty={!view.vitals.length} {...card}><Vitals readings={view.vitals} episodes={record?.episodes || []} onSource={onSource} /></SectionCard>
+    <SectionCard id="presentation" title="Presentation & complaints" count={view.presentation.length} empty={!view.presentation.length} {...card}><CompactList rows={view.presentation} {...common} /></SectionCard>
+    <SectionCard id="results-history" title="Results & history" count={view.results.length + view.orders.length} empty={!view.results.length && !view.orders.length} {...card}><CompactList rows={view.results} emptyMessage="No results, plans, history or procedures returned for this view." {...common} /><Orders rows={view.orders} {...common} /></SectionCard>
+  </>;
 }

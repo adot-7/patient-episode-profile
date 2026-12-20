@@ -45,18 +45,22 @@ and load PAT200005 and PAT200004 so their caches are warm.
 2. **Needs attention.** Read the first finding aloud. Click the chip, and the source
    drawer opens on the procedure note with the sentence highlighted. *"This is the
    provenance: not the AI's words, the chart's words."*
-3. **Handover.** Read the headline. Click a citation number, which goes to the same kind
+3. **Clinical course** (the summary at the top). Read the headline. Click a citation number, which goes to the same kind
    of evidence. Mention the footer: notes read, facts extracted, sentences removed.
-4. **Connections.** "Paracetamol 1000mg · given → reaction to → Allergy · Paracetamol",
+4. **Predictive analysis.** Point out that each risk cites its facts and is labelled either
+   "Documented in chart" (e.g. a recorded VTE risk assessment) or "Clinical reasoning · not
+   stated in chart". On PAT123456: reduced consciousness → airway/neuro watch, and VTE risk
+   with prophylaxis withheld → confirm the prevention plan.
+5. **Connections.** "Paracetamol 1000mg · given → reaction to → Allergy · Paracetamol",
    with the badge *Stated in note*.
-5. **Medications tab.** The paracetamol row is highlighted as *note only*: a medication
+6. **Medications.** The paracetamol row is highlighted as *note only*: a medication
    in its proper section even though no order exists.
-6. **The live moment.** In the Sansys EHR, add a progress note to PAT200004 (for
+7. **The live moment.** In the Sansys EHR, add a progress note to PAT200004 (for
    example the ceftriaxone urticaria note from `demo-seed-PAT200004.md`), then press
    **Refresh from EHR**. Within about 20 seconds a new red finding appears: the reaction
    is not on the allergy list and the ceftriaxone order is still active.
-7. **Scale (optional).** Open PAT123456: 5 episodes, about 400 medication orders and 38
-   notes. The handover surfaces a GCS of E2 V1 M1 and a VTE prophylaxis decision that
+8. **Scale (optional).** Open PAT123456: 5 episodes, about 400 medication orders and 38
+   notes. The clinical course surfaces a GCS of E2 V1 M1 and a VTE prophylaxis decision that
    exist only in nursing and VTE notes.
 
 ## Honest limits (say them before someone asks)

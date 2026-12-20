@@ -16,7 +16,7 @@ export function fakeLlm(overrides = {}) {
       headline: { text: 'Paracetamol allergy needs attention.', factIds: [allergyId] },
       story: [{ text: 'Paracetamol 1000 mg was given on 07 Dec 2026.', factIds: [medId] },
         { text: 'An allergy to paracetamol was subsequently documented.', factIds: [allergyId] }],
-      attention: [{ text: 'Reconcile the recorded paracetamol allergy.', factIds: [allergyId] }],
+      risks: [{ title: 'Repeat paracetamol reaction', reasoning: 'An allergy to paracetamol was documented.', watch: 'Avoid paracetamol.', basis: 'clinical-reasoning', priority: 'high', factIds: [allergyId] }],
     }, ...overrides };
   return { requests, stats: () => ({ calls: requests.length, model: 'fake-gemini' }),
     async json(request) {

@@ -14,7 +14,7 @@ export class LlmError extends Error {
 
 export function configuredGeminiModels() {
   return [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-    ...(process.env.GEMINI_FALLBACK_MODELS || '').split(',')]
+    ...(process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.5-flash,gemini-3.1-flash-lite').split(',')]
     .map((model) => model.trim()).filter(Boolean))];
 }
 
@@ -51,8 +51,15 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) {
-        const detail = redact(await response.text()).slice(0, 800);
-        const error = new LlmError(`Gemini HTTP ${response.status}: ${detail}`, { status: response.status, model });
+        const raw = redact(await response.text());
+        let detail = raw.slice(0, 300);
+        try { detail = [JSON.parse(raw)].flat()[0]?.error?.message || detail; } catch { /* keep raw text */ }
+        const plain = response.status === 503 ? `${model} is overloaded right now (HTTP 503)`
+          : response.status === 429 ? `${model} free-tier rate limit reached (HTTP 429)`
+            : response.status === 404 ? `${model} is not available (HTTP 404)`
+              : `${model} returned HTTP ${response.status}: ${String(detail).slice(0, 200)}`;
+        const error = new LlmError(plain, { status: response.status, model });
+        error.detail = String(detail).slice(0, 300);
         const retryAfter = response.headers?.get?.('retry-after');
         error.retryMs = /^\d+(\.\d+)?$/.test(retryAfter || '') ? Number(retryAfter) * 1000
           : Math.max(0, Date.parse(retryAfter) - Date.now()) || 0;
@@ -81,7 +88,7 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
   }
 
   async function run(args) {
-    const key = createHash('sha256').update(args.cacheKey ?? JSON.stringify([args.prompt, args.schema, modelList])).digest('hex');
+    const key = createHash('sha256').update(args.cacheKey ?? JSON.stringify([args.system, args.prompt, args.schema, modelList])).digest('hex');
     const cached = cache.get(key);
     if (cached && cached.expires > Date.now()) return structuredClone(cached.value);
     cache.delete(key);

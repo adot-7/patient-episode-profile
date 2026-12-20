@@ -52,7 +52,7 @@ test('health supports an absent Gemini key and release metadata', () => {
     const result = health(app);
     assert.equal(result.geminiKeyConfigured, false);
     assert.equal(result.aiModel, 'gemini-3.5-flash-lite');
-    assert.deepEqual(result.geminiFallbackModels, []);
+    assert.deepEqual(result.geminiFallbackModels, ['gemini-3.5-flash', 'gemini-3.1-flash-lite']);
     assert.equal(result.revision, null);
     process.env.APP_REVISION = 'local-revision';
     assert.equal(health(app).revision, 'local-revision');

@@ -1406,7 +1406,8 @@
       "detail": "Allergy to paracetamol documented 07 Dec 2026 (Clinical Cardiology Procedure Note)",
       "factIds": [
         "nf:46950582:38:allergy"
-      ]
+      ],
+      "subject": "paracetamol"
     },
     {
       "id": "finding:allergy-medication-conflict:paracetamol",
@@ -1417,7 +1418,8 @@
       "factIds": [
         "nf:46950581:11:medication",
         "nf:46950582:38:allergy"
-      ]
+      ],
+      "subject": "paracetamol"
     },
     {
       "id": "finding:medication-not-on-orders:paracetamol",
@@ -1427,7 +1429,8 @@
       "detail": "paracetamol 1000mg given 07 Dec 2026 (Clinical Cardiology Procedure Note)",
       "factIds": [
         "nf:46950581:11:medication"
-      ]
+      ],
+      "subject": "paracetamol"
     },
     {
       "id": "finding:pending-orders:orders",
@@ -1441,7 +1444,8 @@
         "med:2723",
         "med:2724",
         "med:2725"
-      ]
+      ],
+      "subject": "orders"
     }
   ],
   "links": [
@@ -1513,25 +1517,30 @@
         ]
       }
     ],
-    "attention": [
+    "dropped": 1,
+    "risks": [
       {
-        "text": "Check the documented allergy to paracetamol from 07 Dec 2026 in the Clinical Cardiology Procedure Note, as it is absent from the main allergy list.",
+        "title": "Further exposure to paracetamol after a note-documented allergy",
+        "reasoning": "A note documents paracetamol administration and another documents an allergy to the same medicine. Repeat exposure could cause another reaction while the allergy remains absent from the structured list.",
+        "watch": "New rash, swelling or respiratory symptoms after medication administration.",
+        "basis": "clinical-reasoning",
+        "priority": "high",
         "factIds": [
+          "nf:46950581:11:medication",
           "nf:46950582:38:allergy"
         ]
       },
       {
-        "text": "Review several unreleased orders including Aloe Vera, Calamine lotion, Arbovirus EEE titer, Calaptin 80mg, and Jakavi 15mg.",
+        "title": "Dacarbazine adverse-reaction history",
+        "reasoning": "The structured allergy entry records alopecia and agranulocytosis with dacarbazine, which should inform any proposed further exposure.",
+        "watch": "Reconcile the recorded reaction before prescribing dacarbazine.",
+        "basis": "documented",
+        "priority": "moderate",
         "factIds": [
-          "med:2721",
-          "med:2722",
-          "med:2723",
-          "med:2724",
-          "med:2725"
+          "allergy:50"
         ]
       }
-    ],
-    "dropped": 1
+    ]
   },
   "ai": {
     "provider": "gemini",

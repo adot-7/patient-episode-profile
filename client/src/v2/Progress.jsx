@@ -1,6 +1,6 @@
 import React from 'react';
 
-const stages = [['fetching-record', 'Fetch chart'], ['note-details', 'Retrieve notes'], ['extraction', 'Extract facts'], ['ingredients', 'Identify medicines'], ['reconcile', 'Reconcile'], ['connections', 'Connect facts'], ['narrative', 'Draft handover']];
+const stages = [['fetching-record', 'Fetch chart'], ['note-details', 'Retrieve notes'], ['extraction', 'Extract facts'], ['ingredients', 'Identify medicines'], ['reconcile', 'Reconcile'], ['connections', 'Connect facts'], ['narrative', 'Draft course']];
 export default function Progress({ progress = {} }) {
   const stage = progress.stage === 'extract' ? 'extraction' : progress.stage;
   const index = stages.findIndex(([key]) => key === stage);

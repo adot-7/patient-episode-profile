@@ -6,7 +6,7 @@ A longitudinal patient profile for a referred or receiving doctor.
 It brings together episodes, structured chart sections, and clinical notes from
 Sansys, then reconciles what the notes say against the structured record.
 The doctor can review discrepancies, medication and allergy evidence, clinical
-connections, and a cited handover narrative in one view.
+connections, and a cited clinical-course summary, and a predictive risk analysis in one view.
 
 AI narrative sentences cite chart facts. Note-derived facts carry verified
 quotes and offsets into the chart text; structured facts identify their source
@@ -38,10 +38,13 @@ The server runs five stages:
    Each link has a basis: `stated`, `temporal`, or `inferred`. Verify stated
    quotes; constrain temporal links to events within three days; allow
    inferred links only for treatment or monitoring relationships.
-5. **Cited narrative.** Generate a headline, longitudinal story, and attention
-   items. Verify each sentence separately against its cited facts. Drop failed
-   sentences individually and expose the removed text and reason for review.
-   Episode handovers use the same verification on episode-scoped facts.
+5. **Cited clinical course and predictive analysis.** Generate a headline, a
+   story across episodes, and up to five anticipated risks (title, reasoning,
+   what to watch, priority, and whether the chart documents the risk or it is
+   clinical reasoning). Verify each sentence and each risk separately against
+   its cited facts; a "watch" line may not introduce dates or numbers. Drop
+   failures individually and expose the removed text and reason for review.
+   Episode course drafts use the same verification on episode-scoped facts.
 
 When the Gemini key is absent or extraction fails, the profile reports a
 `records-only` mode. Successfully verified earlier batches can survive a later
@@ -214,7 +217,7 @@ access controls. See [deployment notes](DEPLOYMENT.md) for Docker and subpaths.
 - `server/patientRecord.js`, `sansysClient.js`: chart normalization and retrieval.
 - `server/llm.js`, `noteFacts.js`: Gemini requests and quote-verified extraction.
 - `server/reconcile.js`, `salience.js`: reconciled sections, findings, fact selection.
-- `server/connections.js`, `narrative.js`, `profile.js`: relationships and handovers.
+- `server/connections.js`, `narrative.js`, `profile.js`: relationships, clinical course and predictive risks.
 - `server/summaryJobs.js`: asynchronous progress and transient results.
 - `client/src/main.jsx`, `client/src/v2/`: React application and evidence views.
 - `test/v2.*`, `test/ui.*`, environment/job tests: offline verification.

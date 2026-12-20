@@ -50,3 +50,19 @@ export function compactFact(fact) {
     ...(fact.source?.quote ? { quote: fact.source.quote } : {}),
   };
 }
+
+// Models sometimes drop the trailing ":category" from a fact id ("nf:123:40" for "nf:123:40:medication").
+// Accept that only when exactly one fact id extends it; anything ambiguous or unknown stays unresolved.
+export function resolveFactId(id, factMap) {
+  const value = String(id ?? '');
+  if (factMap.has(value)) return value;
+  if (!value) return null;
+  let match = null;
+  for (const key of factMap.keys()) {
+    if (key.startsWith(`${value}:`)) {
+      if (match) return null;
+      match = key;
+    }
+  }
+  return match;
+}

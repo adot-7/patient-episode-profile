@@ -4,15 +4,15 @@ import Banner from './Banner.jsx';
 import AllergyStrip from './AllergyStrip.jsx';
 import EpisodeRail from './EpisodeRail.jsx';
 import Findings from './Findings.jsx';
-import Handover from './Handover.jsx';
-import EpisodeHandover from './EpisodeHandover.jsx';
+import ClinicalCourse from './Handover.jsx';
+import EpisodeCourse from './EpisodeHandover.jsx';
 import Connections from './Connections.jsx';
 import Sections from './Sections.jsx';
 import SourceDrawer from './SourceDrawer.jsx';
 import Progress from './Progress.jsx';
 import CoverageNotice from './CoverageNotice.jsx';
 import usePatient from './usePatient.js';
-import { filterFinding, inEpisode, makeFactIndex, recordView } from './data.js';
+import { filterFinding, groupFindings, inEpisode, makeFactIndex, recordView, riskItems, sectionView, uniqueConnections } from './data.js';
 import { formatDateTime } from './format.js';
 
 const queryPatient = () => new URLSearchParams(window.location.search).get('dfn')?.trim() || '';
@@ -21,6 +21,7 @@ function PatientWorkspace({ dfn, onOpen }) {
   const { record, profile, recordError, profileError, recordLoading, profileLoading, progress, updated, refresh, revision } = usePatient(dfn);
   const [episodeId, setEpisode] = useState(null);
   const [sourceId, setSource] = useState(null);
+  const [episodeDraft, setEpisodeDraft] = useState(null);
   const openerRef = useRef(null);
   const openSource = useCallback((id) => { openerRef.current = document.activeElement; setSource(id); }, []);
   const closeDrawer = useCallback(() => setSource(null), []);
@@ -29,12 +30,23 @@ function PatientWorkspace({ dfn, onOpen }) {
   const sections = useMemo(() => ({ ...fallback.sections, ...profile?.sections }), [fallback, profile]);
   const factsById = useMemo(() => makeFactIndex(record, profile), [record, profile]);
   const episode = record?.episodes?.find((item) => item.id === episodeId);
+  const draftKey = `${episodeId}-${revision}-${updated?.getTime() || 0}`;
+  const narrative = episode ? episodeDraft?.key === draftKey ? episodeDraft.narrative : null : profile?.narrative;
   useEffect(() => {
     if (record && episodeId && !record.episodes?.some((item) => item.id === episodeId)) setEpisode(null);
   }, [record, episodeId]);
   const findings = useMemo(() => (profile?.findings || []).map((item) => filterFinding(item, episodeId, factsById)).filter(Boolean), [profile, episodeId, factsById]);
   const links = useMemo(() => (profile?.links || []).filter((link) => !episodeId || [link.from, link.to].every((id) => inEpisode(factsById.get(id) || {}, episodeId))), [profile, episodeId, factsById]);
-  function selectEpisode(id) { setEpisode(id); mainRef.current?.focus(); }
+  const view = useMemo(() => sectionView(sections, record, episodeId), [sections, record, episodeId]);
+  const jumps = [
+    ['needs-attention', 'Needs attention', groupFindings(findings).groups.length],
+    ['connections', 'Connections', uniqueConnections(links, factsById).length],
+    ['medications', 'Medications', view.medications.length], ['diagnoses', 'Diagnoses', view.diagnoses.length],
+    ['allergies', 'Allergies', view.allergies.length], ['predictive-analysis', 'Predictive analysis', riskItems(narrative).length],
+    ['vital-signs', 'Vital signs', view.vitals.length], ['presentation', 'Presentation & complaints', view.presentation.length],
+    ['results-history', 'Results & history', view.results.length + view.orders.length],
+  ];
+  function selectEpisode(id) { if (id !== episodeId) setEpisodeDraft(null); setEpisode(id); mainRef.current?.focus(); }
   const hasAllergyError = Object.entries(record?.coverage?.perEndpoint || {}).some(([key, value]) => key.includes('/allergies/') && !value.ok);
   return <>
     <div className="app-shell" inert={sourceId ? '' : undefined}>
@@ -52,13 +64,13 @@ function PatientWorkspace({ dfn, onOpen }) {
         <CoverageNotice coverage={record?.coverage} />
         {profileLoading && <Progress progress={progress} />}
         <div className="chart-layout">
-          <EpisodeRail episodes={record?.episodes} selected={episodeId} onSelect={selectEpisode} loading={!record && recordLoading} error={recordError} />
+          <EpisodeRail episodes={record?.episodes} record={record} selected={episodeId} onSelect={selectEpisode} loading={!record && recordLoading} error={recordError} />
           <main id="main-content" className="main-column" tabIndex="-1" ref={mainRef}>
-            <div className="view-heading"><h2>{episode ? `Episode ${episode.number}` : 'Patient overview'}</h2><span className="muted">{episode ? 'Facts assigned to this episode' : 'Across the available chart'}</span></div>
-            <Findings key={episodeId || 'all'} findings={findings} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
-            {episode ? <EpisodeHandover key={`${episode.id}-${revision}-${updated?.getTime() || 0}`} dfn={dfn} episode={episode} profile={profile} loading={profileLoading} factsById={factsById} onSource={openSource} /> : <Handover narrative={profile?.narrative} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={openSource} loading={profileLoading} />}
-            <Connections key={episodeId || 'all'} links={links} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
-            <Sections sections={sections} record={record} episodeId={episodeId} factsById={factsById} onSource={openSource} loading={recordLoading || profileLoading} error={recordError || profileError} />
+            {episode ? <EpisodeCourse key={`course-${draftKey}`} dfn={dfn} episode={episode} profile={profile} loading={profileLoading} factsById={factsById} onSource={openSource} onNarrative={(next) => setEpisodeDraft({ key: draftKey, narrative: next })} /> : <ClinicalCourse narrative={profile?.narrative} episodeCount={record?.episodes?.length || 0} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={openSource} loading={profileLoading} />}
+            <nav className="section-jumps" aria-label="Jump to chart section">{jumps.map(([id, label, count]) => <a key={id} href={`#${id}`}>{label} <span>({count})</span></a>)}</nav>
+            <Findings key={`findings-${episodeId || 'all'}`} findings={findings} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
+            <Connections key={`connections-${episodeId || 'all'}`} links={links} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
+            <Sections key={`sections-${episodeId || 'all'}`} view={view} record={record} narrative={narrative} factsById={factsById} onSource={openSource} loading={recordLoading || profileLoading} error={recordError || profileError} />
             <footer className="page-footer">Source chart remains the clinical record. Review all AI-drafted content before clinical use.</footer>
           </main>
         </div>
@@ -82,5 +94,5 @@ export default function App() {
     window.history.pushState({}, '', url); setDfn(next);
   }
   if (dfn) return <PatientWorkspace key={dfn} dfn={dfn} onOpen={openPatient} />;
-  return <div className="app-shell"><Header dfn="" onOpen={openPatient} busy={false} /><main className="welcome-card card"><p className="eyebrow">A clear view of the patient chart</p><h1>Open a patient profile</h1><p>Enter a patient ID above to review episodes, medications, allergies and a handover linked to its chart sources.</p><p className="muted">No patient is selected.</p></main></div>;
+  return <div className="app-shell"><Header dfn="" onOpen={openPatient} busy={false} /><main className="welcome-card card"><p className="eyebrow">A clear view of the patient chart</p><h1>Open a patient profile</h1><p>Enter a patient ID above to review episodes, medications, allergies and a clinical course linked to its chart sources.</p><p className="muted">No patient is selected.</p></main></div>;
 }

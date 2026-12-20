@@ -77280,7 +77280,8 @@
         "rad:2315",
         "rad:2437",
         "rad:2754"
-      ]
+      ],
+      "subject": "orders"
     }
   ],
   "links": [],
@@ -77331,23 +77332,31 @@
         ]
       }
     ],
-    "attention": [
+    "dropped": 3,
+    "risks": [
       {
-        "text": "Check pending arbovirus and mycology identification orders.",
+        "title": "Respiratory deterioration with recorded pulmonary fungal disease",
+        "reasoning": "Histoplasmosis pneumonia and aspergillosis are coded diagnoses. These chart facts support watching for respiratory deterioration, but do not establish its likelihood.",
+        "watch": "Increasing breathlessness, falling oxygen saturation or new oxygen requirements.",
+        "basis": "clinical-reasoning",
+        "priority": "high",
         "factIds": [
-          "med:1043",
-          "med:1308"
+          "diagnosis:51",
+          "diagnosis:52"
         ]
       },
       {
-        "text": "Review active coronary artery disease and hypertension management.",
+        "title": "Cardiovascular instability with coronary disease and hypertension",
+        "reasoning": "The problem list records coronary artery disease and hypertension. Their coexistence supports monitoring for new cardiovascular symptoms during care.",
+        "watch": "New chest discomfort or substantial blood-pressure changes.",
+        "basis": "clinical-reasoning",
+        "priority": "moderate",
         "factIds": [
           "problem:16",
           "problem:49"
         ]
       }
-    ],
-    "dropped": 3
+    ]
   },
   "ai": {
     "provider": "gemini",

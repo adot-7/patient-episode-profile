@@ -1,5 +1,5 @@
 import { findQuote } from './noteFacts.js';
-import { compactFact, salientFacts } from './salience.js';
+import { compactFact, resolveFactId, salientFacts } from './salience.js';
 
 const RELATIONS = ['adverse_reaction_to', 'treats', 'led_to', 'monitors', 'contraindicated_by', 'follows_up'];
 export const CONNECTIONS_SCHEMA = { type: 'object', additionalProperties: false, required: ['links'], properties: {
@@ -63,6 +63,10 @@ export async function findConnections(facts, findings, llm, { notesById = new Ma
     throw failure;
   }
   for (const candidate of output.links) {
+    if (candidate) {
+      candidate.from = resolveFactId(candidate.from, factMap) ?? candidate.from;
+      candidate.to = resolveFactId(candidate.to, factMap) ?? candidate.to;
+    }
     const from = factMap.get(candidate?.from);
     const to = factMap.get(candidate?.to);
     if (!from || !to || from.id === to.id || !RELATIONS.includes(candidate.relation)

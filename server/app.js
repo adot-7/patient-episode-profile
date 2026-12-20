@@ -44,6 +44,13 @@ export function createApp() {
     onProgress({ stage: 'fetching-record' });
     const record = await fetchPatientRecord(dfn, { fresh, onProgress });
     const profile = await buildProfile(record, { llm: getLlm(), onProgress });
+    profile.generatedAt = new Date().toISOString();
+    // If the AI service is busy, keep showing the last complete profile (clearly marked) instead of
+    // downgrading the doctor's view to records-only.
+    const previous = profiles.get(dfn);
+    if (profile.ai?.mode !== 'full' && previous?.ai?.mode === 'full') {
+      return { ...previous, ai: { ...previous.ai, stale: { reason: profile.ai?.error || 'AI service unavailable', attemptedAt: profile.generatedAt, generatedAt: previous.generatedAt } } };
+    }
     profiles.set(dfn, profile);
     while (profiles.size > 20) profiles.delete(profiles.keys().next().value);
     return profile;

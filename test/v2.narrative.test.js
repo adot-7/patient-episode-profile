@@ -15,13 +15,13 @@ test('narrative drops only sentences with uncited numbers, dates, or IDs and kee
       { text: 'An allergy to paracetamol was documented.', factIds: [allergyId] },
       { text: 'A new diagnosis was recorded.', factIds: ['invented'] },
       { text: 'An unsupported sentence.', factIds: [] },
-    ], attention: [{ text: 'Reconcile the paracetamol allergy.', factIds: [allergyId] }] } });
+    ], risks: [{ title: 'Paracetamol reaction', reasoning: 'An allergy to paracetamol was documented.', watch: 'Avoid it.', basis: 'clinical-reasoning', priority: 'high', factIds: [allergyId] }] } });
   // Sansys supplies age as text such as '42 Years'; the fixture stores a bare number.
   const record = { ...fixture, demographics: { ...fixture.demographics, age: '42 Years' } };
   const result = await writeNarrative(record, facts, [], [], llm);
   assert.equal(result.dropped, 5);
   assert.equal(result.story.length, 2);
-  assert.equal(result.attention.length, 1);
+  assert.equal(result.risks.length, 1);
   assert.equal(result.headline.text, '42-year-old male · 2 episodes · primary diagnosis: TYPHOID MENINGITIS');
   assert.deepEqual(result.headline.factIds[0], 'patient');
   assert.equal(result.headline.factIds.length, 2);
@@ -52,7 +52,7 @@ test('episode narrative scopes facts, findings, links and citation verification'
   const facts = [{ id: 'ip', name: 'Inpatient fact', category: 'diagnosis', episodeIds: ['1-19556254'], episodeNumbers: [2] },
     { id: 'op', name: 'Outpatient fact', category: 'diagnosis', episodeIds: ['2-60357231'] }];
   const llm = fakeLlm({ narrative: { headline: { text: 'Inpatient care.', factIds: ['ip'] },
-    story: [{ text: 'Outpatient care.', factIds: ['op'] }], attention: [] } });
+    story: [{ text: 'Outpatient care.', factIds: ['op'] }], risks: [] } });
   const result = await writeNarrative(fixture, facts, [{ id: 'f', factIds: ['ip', 'op'] }],
     [{ from: 'ip', to: 'op' }], llm, { episodeId: '1-19556254' });
   const input = JSON.parse(llm.requests[0].prompt);
@@ -87,4 +87,64 @@ test('mentionsFact treats the patient fact as mentioned by patient/sex/age words
   const patient = { id: 'patient', category: 'patient', name: 'patient', detail: '42 male' };
   for (const text of ['The patient is stable', 'A 42-year-old man', 'A woman', 'Male, 42 years']) assert.equal(mentionsFact(text, patient), true, text);
   assert.equal(mentionsFact('Paracetamol was given', patient), false);
+});
+
+const riskFacts = [
+  { id: 'a1', category: 'allergy', name: 'paracetamol', generic: 'paracetamol', detail: '1000 mg', date: '2026-12-07' },
+  { id: 's1', category: 'assessment', name: 'Braden score', detail: 'score 12', date: '2026-12-07' },
+];
+const risk = (over = {}) => ({ title: 'Paracetamol reaction', reasoning: 'Paracetamol allergy is recorded.', watch: 'Avoid paracetamol.',
+  basis: 'clinical-reasoning', priority: 'high', factIds: ['a1'], ...over });
+const runRisks = (risks) => writeNarrative(fixture, riskFacts, [], [],
+  fakeLlm({ narrative: { headline: { text: 'Paracetamol allergy.', factIds: ['a1'] }, story: [], risks } }));
+
+test('a verified risk is kept with its fields', async () => {
+  const result = await runRisks([risk()]);
+  assert.equal(result.risks.length, 1);
+  assert.deepEqual(result.risks[0], { title: 'Paracetamol reaction', reasoning: 'Paracetamol allergy is recorded.',
+    watch: 'Avoid paracetamol.', basis: 'clinical-reasoning', priority: 'high', factIds: ['a1'] });
+  assert.equal(result.dropped, 0);
+});
+
+test('a risk with a number not in its facts is dropped and reported as removed', async () => {
+  const result = await runRisks([risk({ reasoning: 'Paracetamol 5000 mg is recorded.' })]);
+  assert.equal(result.risks.length, 0);
+  assert.equal(result.dropped, 1);
+  assert.equal(result.removed.length, 1);
+  assert.match(result.removed[0].reason, /^risk /);
+});
+
+test('a watch line with an unsupported number is cleared but the risk is kept', async () => {
+  const result = await runRisks([risk({ watch: 'Recheck paracetamol tolerance in 48 hours.' })]);
+  assert.equal(result.risks.length, 1);
+  assert.equal(result.risks[0].watch, '');
+});
+
+test('basis documented is downgraded without a cited assessment fact and kept with one', async () => {
+  const result = await runRisks([risk({ basis: 'documented' }),
+    risk({ title: 'Braden pressure injury risk', reasoning: 'Braden score 12 is recorded.', basis: 'documented', factIds: ['s1'] })]);
+  const byTitle = Object.fromEntries(result.risks.map((r) => [r.title, r.basis]));
+  assert.equal(byTitle['Paracetamol reaction'], 'clinical-reasoning');
+  assert.equal(byTitle['Braden pressure injury risk'], 'documented');
+});
+
+test('risks are ordered high, moderate, low', async () => {
+  const result = await runRisks([risk({ title: 'Paracetamol low', priority: 'low' }), risk({ title: 'Paracetamol high', priority: 'high' }),
+    risk({ title: 'Paracetamol mid', priority: 'moderate' })]);
+  assert.deepEqual(result.risks.map((r) => r.priority), ['high', 'moderate', 'low']);
+});
+
+test('watch without a fact mention is still checked for unsupported numbers', async () => {
+  const result = await runRisks([risk({ watch: 'Recheck in 48 hours.' })]);
+  assert.equal(result.risks[0].watch, '');
+});
+
+test('fact ids missing their category suffix resolve only when unambiguous', async () => {
+  const { resolveFactId } = await import('../server/salience.js');
+  const map = new Map([['nf:1:40:medication', {}], ['nf:1:94:assessment', {}], ['nf:2:0:allergy', {}], ['nf:2:0:medication', {}]]);
+  assert.equal(resolveFactId('nf:1:40:medication', map), 'nf:1:40:medication');
+  assert.equal(resolveFactId('nf:1:40', map), 'nf:1:40:medication');
+  assert.equal(resolveFactId('nf:2:0', map), null);
+  assert.equal(resolveFactId('nf:1:4', map), null);
+  assert.equal(resolveFactId('nf:9:0', map), null);
 });

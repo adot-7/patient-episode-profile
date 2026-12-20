@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { envelopeSample } from './vitalSampling.js';
+import { envelopeSample, groupVitals } from './vitalSampling.js';
 import { clinicalName, episodeText, formatDate, formatDateTime } from './format.js';
 import Pagination from './Pagination.jsx';
 
@@ -27,7 +27,7 @@ function VitalChart({ rows, episodes, onSource }) {
   const y = (value) => 150 - (value - low + padding) / (high - low + padding * 2) * 126;
   const current = Math.min(page, Math.max(0, Math.ceil(ordered.length / 25) - 1));
   const name = clinicalName(latest?.name);
-  return <figure className="vital-chart"><figcaption><strong>{name}</strong><span>{rows.length} readings{latest?.unit ? ` · ${latest.unit}` : ''}</span></figcaption>
+  return <figure className="vital-chart"><figcaption><strong>{name}</strong><span>{rows.length} {rows.length === 1 ? "reading" : "readings"}{latest?.unit ? ` · ${latest.unit}` : ''}</span></figcaption>
     <p className="vital-latest">Latest: <strong>{latest?.value} {latest?.unit}</strong> <span className="muted">· {formatDateTime(latest?.dateTime)}</span></p>
     {allPoints.length ? <><svg viewBox="0 0 620 195" role="img" aria-label={`${name} trend, range ${low} to ${high} ${latest?.unit || ''}. Inspect readings for exact values and sources.`}>
       {[low, (low + high) / 2, high].filter((value, index, list) => list.indexOf(value) === index).map((value) => <g key={value}><line x1="58" x2="592" y1={y(value)} y2={y(value)} className="chart-grid" /><text x="48" y={y(value) + 4} textAnchor="end">{Number(value.toFixed(1))}</text></g>)}
@@ -41,14 +41,13 @@ function VitalChart({ rows, episodes, onSource }) {
 }
 
 export default function Vitals({ readings = [], episodes, onSource }) {
-  const groups = useMemo(() => {
-    const result = new Map();
-    for (const row of readings) {
-      const key = `${row.name}|${row.unit || ''}`;
-      if (!result.has(key)) result.set(key, []);
-      result.get(key).push(row);
-    }
-    return [...result.entries()];
-  }, [readings]);
-  return <section className="vitals-section" aria-label="Chart vitals"><h3>Vitals</h3>{groups.length ? <div className="vitals-grid">{groups.map(([key, rows]) => <VitalChart key={key} rows={rows} episodes={episodes} onSource={onSource} />)}</div> : <p className="empty-state">No vital readings returned for this view.</p>}</section>;
+  const { charts, other } = useMemo(() => groupVitals(readings), [readings]);
+  if (!charts.length && !other.length) return <div className="vitals-section"><p className="empty-state">No vital readings returned for this view.</p></div>;
+  return <div className="vitals-section">
+    {!!charts.length && <div className="vitals-grid">{charts.map((group) => <VitalChart key={group.key} rows={group.rows} episodes={episodes} onSource={onSource} />)}</div>}
+    {!!other.length && <div className="table-wrap vitals-other"><table className="clinical-table"><caption className="sr-only">Other measurements</caption>
+      <thead><tr><th scope="col">Other measurements</th><th scope="col">Latest</th><th scope="col">Recorded</th><th scope="col">Readings</th></tr></thead>
+      <tbody>{other.map((group) => { const latest = [...group.rows].sort((a, b) => String(b.dateTime || '').localeCompare(String(a.dateTime || '')))[0];
+        return <tr key={group.key}><td><strong>{clinicalName(latest.name)}</strong></td><td>{latest.value} {latest.unit}</td><td>{formatDateTime(latest.dateTime)}</td><td>{group.rows.length}</td></tr>; })}</tbody></table></div>}
+  </div>;
 }

@@ -123,3 +123,10 @@ test('order-status-mismatch is high severity when a note says metformin is held 
   record.medications.at(-1).status = 'DISCONTINUED';
   assert.equal(reconcile(record, [note]).findings.some((finding) => finding.kind === 'order-status-mismatch'), false);
 });
+
+test('findings carry the subject used in their id', async () => {
+  const { findings } = reconcile(fixture, (await extractNoteFacts(fixture, fakeLlm())).facts);
+  assert.ok(findings.length > 0);
+  for (const finding of findings) assert.ok(finding.subject && finding.id.endsWith(`:${finding.subject}`), finding.id);
+  assert.ok(findings.some((finding) => finding.subject === 'paracetamol'));
+});

@@ -153,7 +153,8 @@ export function reconcile(record, noteFacts = [], { ingredients = new Map() } = 
     const existing = findingsById.get(id);
     const factIds = [...new Set(relevant.map((fact) => fact.id))];
     if (existing) existing.factIds = [...new Set([...existing.factIds, ...factIds])];
-    else findingsById.set(id, { id, kind, severity, title, detail, factIds });
+    // subject groups findings about the same drug/allergen/diagnosis so the UI can show one card per subject.
+    else findingsById.set(id, { id, kind, severity, subject: String(key || kind), title, detail, factIds });
   }
   for (const fact of allergies.filter(isNote)) {
     if (!listedAllergies.some((allergy) => keyOf(fact) && keyOf(allergy) === keyOf(fact))) {
