@@ -129,7 +129,10 @@ export async function writeNarrative(record, facts, findings, links, llm, { epis
     ].join('\n'),
     prompt: JSON.stringify({ patient: { ageYears: String(record.demographics?.age || '').match(/^\d+/)?.[0] || '', sex: record.demographics?.sex }, episodes,
       facts: visible.map(compactFact),
-      findings: scopedFindings.map(({ kind, severity, title, detail, factIds }) => ({ kind, severity, title, detail, factIds })),
+      // pending-orders can carry hundreds of ids; the model only needs the count.
+      findings: scopedFindings.map(({ kind, severity, title, detail, factIds }) => (kind === 'pending-orders'
+        ? { kind, severity, title, detail: `${factIds.length} orders not yet released`, factIds: [] }
+        : { kind, severity, title, detail, factIds })),
       links: scopedLinks.map(({ from, to, relation, basis, rationale }) => ({ from, to, relation, basis, rationale })) }),
   });
   if (!output || !Array.isArray(output.story) || !Array.isArray(output.risks)) throw new Error('Narrative returned an invalid response.');

@@ -6,8 +6,8 @@ export default function Findings({ findings = [], factsById, onSource, ready, lo
   const [expanded, setExpanded] = useState(false);
   const { groups, info, orderCount } = groupFindings(findings);
   return <section id="needs-attention" className="card findings-card" aria-labelledby="findings-heading"><div className="card-heading"><h2 id="findings-heading">Needs attention{ready ? ` (${groups.length})` : ''}</h2></div>
-    {!ready ? <p className="empty-state">{error ? 'Reconciliation unavailable. Review chart records and allergy entries below.' : loading ? 'Checking the chart for discrepancies…' : 'Chart records only. Prepare the profile to check for discrepancies.'}</p> : <>
-      {!groups.length && <p className="empty-state">No discrepancies identified in the available facts. Continue to review the chart.</p>}
+    {!ready ? <p className="empty-state">{error ? 'Reconciliation unavailable. Review EHR records and allergy entries below.' : loading ? 'Checking the record for discrepancies…' : 'EHR records only. Prepare the profile to check for discrepancies.'}</p> : <>
+      {!groups.length && <p className="empty-state">No discrepancies identified in the available facts. Continue to review the record.</p>}
       {groups.map((group) => <article key={group.subject} className={`finding ${group.severity}`}>
         <div className="finding-heading"><h3>{group.title}</h3><span className={`severity-label ${group.severity}`}>{group.severity === 'high' ? 'Priority review' : 'Review'}</span></div>
         <ul className="finding-issues">{group.issues.map((issue) => <li key={issue.id}>

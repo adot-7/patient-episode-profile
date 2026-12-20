@@ -47,7 +47,7 @@ test('fact labels use category-specific context and remove ICD codes', () => {
     [{ category: 'episode', episodeNumbers: [3], name: 'Outpatient visit (Hospital_1)' }, 'Episode 3 · Outpatient'],
     [{ category: 'episode', detail: 'Episode 1 · current', name: 'Inpatient admission (WARD)' }, 'Episode 1 · Inpatient'],
     [{ category: 'patient', name: 'ARPIT MISHRA' }, 'Patient'],
-    [undefined, 'Chart record'],
+    [undefined, 'EHR record'],
   ];
   for (const [fact, expected] of cases) assert.equal(factLabel(fact), expected);
 });

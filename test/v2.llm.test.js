@@ -168,3 +168,28 @@ test('environment factory is null without a key and reads configured models and 
     }
   }
 });
+
+test('usage metering: daily quota skips to the fallback model and per-profile counts are reported', async () => {
+  const { createLlm, parseLimits } = await import('../server/llm.js');
+  const limits = parseLimits('primary=//1, fallback=60/1000000/');
+  assert.deepEqual(limits.get('primary'), { rpm: null, tpm: null, rpd: 1 });
+  const seen = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body); seen.push(body.model);
+    return { ok: true, headers: new Map(), json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: '{"ok":true}' } }], usage: { prompt_tokens: 100, completion_tokens: 7 } }) };
+  };
+  const llm = createLlm({ apiKey: 'k', models: ['primary', 'fallback'], minIntervalMs: 0, fetchImpl, limits });
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } } };
+  await llm.json({ name: 'one', system: 's', prompt: 'a', schema });
+  await llm.json({ name: 'two', system: 's', prompt: 'b', schema });
+  assert.deepEqual(seen, ['primary', 'fallback']);
+  const stats = llm.stats();
+  assert.equal(stats.inputTokens, 200);
+  assert.equal(stats.outputTokens, 14);
+  assert.deepEqual(stats.byName.one, { calls: 1, inputTokens: 100, outputTokens: 7 });
+  assert.equal(stats.cooldowns[0].model, 'primary');
+  const usage = llm.usage();
+  assert.equal(usage.models[0].today.requests, 1);
+  assert.ok(usage.models[0].cooldownUntil);
+  assert.ok(Date.parse(usage.resetsAt) > Date.now());
+});

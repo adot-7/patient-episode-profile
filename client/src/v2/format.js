@@ -5,7 +5,7 @@ function dateParts(value) {
     if (!Number.isFinite(value.getTime())) return null;
     return [value.getFullYear(), value.getMonth() + 1, value.getDate(), value.getHours(), value.getMinutes()];
   }
-  // API dates are chart-local wall times. Do not shift a date-only value by timezone.
+  // API dates are record-local wall times. Do not shift a date-only value by timezone.
   const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
   if (!match) return null;
   const [, y, m, d, h = '0', min = '0'] = match;
@@ -61,7 +61,7 @@ export function statusLabel(status, origin) {
 }
 
 export function factLabel(fact = {}) {
-  const name = clinicalName(fact.name || fact.allergen || fact.generic || 'Chart record');
+  const name = clinicalName(fact.name || fact.allergen || fact.generic || 'EHR record');
   const detail = fact.detail || fact.sig || fact.remark || '';
   switch (categoryOf(fact)) {
     case 'medication': {
@@ -97,6 +97,7 @@ export function findingTitle(finding, factsById = new Map()) {
   const drug = clinicalName(medication?.generic || medication?.name || allergy?.generic || allergy?.name || 'Medication');
   const allergen = clinicalName(allergy?.generic || allergy?.name || medication?.generic || medication?.name || 'Allergy');
   switch (finding.kind) {
+    case 'allergy-cross-reactivity': return 'Related drug given or ordered — possible cross-reactivity';
     case 'allergy-not-on-list': return `${allergen} allergy is documented in a note but not on the allergy list`;
     case 'allergy-medication-conflict': {
       const status = String(medication?.status || '').toLowerCase();
@@ -111,7 +112,7 @@ export function findingTitle(finding, factsById = new Map()) {
     }
     case 'diagnosis-not-coded': return `${clinicalName(diagnosis?.name || 'Diagnosis')} appears in a note but is not a coded diagnosis`;
     case 'pending-orders': return `${(finding.factIds || []).length} orders not yet released (medications, labs, imaging)`;
-    default: return clinicalName(finding.title || 'Chart finding');
+    default: return clinicalName(finding.title || 'Record finding');
   }
 }
 
@@ -127,7 +128,7 @@ export function sortMedications(rows = []) {
 export function sourceName(endpoint = '') {
   if (endpoint.includes('demographics')) return 'Patient demographics';
   const names = [['/med/list', 'Medication orders'], ['/allergies/', 'Allergy list'], ['/diagnosis/dash/list', 'Diagnoses'], ['/problems/dash-list', 'Problem list'], ['/vitals/', 'Vitals'], ['/chiefcomplaint/', 'Chief complaints'], ['/lab/list', 'Lab orders'], ['/rad/cpoe-list', 'Imaging orders']];
-  return names.find(([path]) => endpoint.includes(path))?.[1] || 'Chart record';
+  return names.find(([path]) => endpoint.includes(path))?.[1] || 'EHR record';
 }
 
 export function episodeText(ids = [], episodes = []) {

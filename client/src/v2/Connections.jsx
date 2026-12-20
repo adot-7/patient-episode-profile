@@ -2,14 +2,14 @@ import React, { useState } from 'react';
 import { FactChip } from './Evidence.jsx';
 import { connectionRelation, uniqueConnections } from './data.js';
 
-const bases = { stated: 'Stated in note', temporal: 'Same day · possible association', inferred: 'Typical use · not stated in chart' };
+const bases = { stated: 'Stated in note', temporal: 'Same day · possible association', inferred: 'Typical use · not stated in record' };
 
 export default function Connections({ links: allLinks = [], factsById, onSource, ready, loading, error }) {
   const [page, setPage] = useState(0);
   const links = uniqueConnections(allLinks, factsById);
   const current = Math.min(page, Math.max(0, Math.ceil(links.length / 25) - 1));
   return <section id="connections" className="card" aria-labelledby="connections-heading"><div className="card-heading"><h2 id="connections-heading">Connections</h2>{ready && <span className="muted">{links.length} {links.length === 1 ? "connection" : "connections"}</span>}</div>
-    {!links.length ? <p className="empty-state">{!ready ? error ? 'Connections unavailable. Review chart sources directly.' : loading ? 'Checking connections between chart facts…' : 'Connections have not been prepared.' : 'No supported connections were returned.'}</p> : <div className="connections-list">{links.slice(current * 25, current * 25 + 25).map((link, index) => <article className="connection" key={`${link.from}-${link.to}-${index}`}>
+    {!links.length ? <p className="empty-state">{!ready ? error ? 'Connections unavailable. Review record sources directly.' : loading ? 'Checking connections between record facts…' : 'Connections have not been prepared.' : 'No supported connections were returned.'}</p> : <div className="connections-list">{links.slice(current * 25, current * 25 + 25).map((link, index) => <article className="connection" key={`${link.from}-${link.to}-${index}`}>
       <div className="connection-facts"><FactChip fact={factsById.get(link.from)} onSource={onSource} /><span className="relation">— {connectionRelation(link.relation)} →</span><FactChip fact={factsById.get(link.to)} onSource={onSource} /></div>
       <p>{link.rationale}</p><span className={`basis ${link.basis}`}>{bases[link.basis] || 'Basis not supplied'}</span>
     </article>)}</div>}

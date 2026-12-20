@@ -13,12 +13,14 @@ import Progress from './Progress.jsx';
 import CoverageNotice from './CoverageNotice.jsx';
 import usePatient from './usePatient.js';
 import { filterFinding, groupFindings, inEpisode, makeFactIndex, recordView, riskItems, sectionView, uniqueConnections } from './data.js';
+import useUsage from './useUsage.js';
 import { formatDateTime } from './format.js';
 
 const queryPatient = () => new URLSearchParams(window.location.search).get('dfn')?.trim() || '';
 
 function PatientWorkspace({ dfn, onOpen }) {
   const { record, profile, recordError, profileError, recordLoading, profileLoading, progress, updated, refresh, revision } = usePatient(dfn);
+  const usage = useUsage(!!profile);
   const [episodeId, setEpisode] = useState(null);
   const [sourceId, setSource] = useState(null);
   const [episodeDraft, setEpisodeDraft] = useState(null);
@@ -43,7 +45,7 @@ function PatientWorkspace({ dfn, onOpen }) {
     ['connections', 'Connections', uniqueConnections(links, factsById).length],
     ['medications', 'Medications', view.medications.length], ['diagnoses', 'Diagnoses', view.diagnoses.length],
     ['allergies', 'Allergies', view.allergies.length], ['predictive-analysis', 'Predictive analysis', riskItems(narrative).length],
-    ['vital-signs', 'Vital signs', view.vitals.length], ['presentation', 'Presentation & complaints', view.presentation.length],
+    ['timeline', 'Timeline', view.vitals.length], ['presentation', 'Presentation & complaints', view.presentation.length],
     ['results-history', 'Results & history', view.results.length + view.orders.length],
   ];
   function selectEpisode(id) { if (id !== episodeId) setEpisodeDraft(null); setEpisode(id); mainRef.current?.focus(); }
@@ -54,24 +56,24 @@ function PatientWorkspace({ dfn, onOpen }) {
       <Header dfn={dfn} onOpen={onOpen} onRefresh={refresh} busy={profileLoading} />
       <div className="workspace">
         {record ? <Banner record={record} /> : <section className="patient-banner banner-placeholder" aria-label="Patient identity" aria-busy={recordLoading || profileLoading}>
-          <h1>{recordLoading || profileLoading ? 'Loading patient chart…' : 'Patient chart unavailable'}</h1><p className="muted">Patient ID {dfn}</p>
+          <h1>{recordLoading || profileLoading ? 'Loading patient record…' : 'Patient record unavailable'}</h1><p className="muted">Patient ID {dfn}</p>
         </section>}
         {record && <AllergyStrip rows={sections.allergies} assessment={record.allergies?.assessment} onSource={openSource} error={hasAllergyError} />}
         {!record && <div className="allergy-strip"><strong>Allergies</strong><span className="badge neutral">{recordLoading || profileLoading ? 'Awaiting allergy assessment' : 'Allergy list unavailable'}</span></div>}
-        <div className="chart-status" role="status"><span>{profileLoading ? profile ? 'Refreshing profile · previous chart remains visible until updated' : 'Chart records first · profile preparation in progress' : profile ? 'Reconciled patient profile' : 'Chart records only'}</span><span>{updated ? `Updated ${formatDateTime(updated)}` : record?.retrievedAt ? `Chart retrieved ${formatDateTime(record.retrievedAt)}` : ''}</span></div>
-        {recordError && !record && <div className="notice error" role="alert"><strong>Chart records could not be loaded.</strong><p>{recordError}</p>{profileLoading && <p>The profile request is still running.</p>}</div>}
-        {profileError && <div className="notice error" role="alert"><strong>{profile ? 'Refresh failed. The previous profile is still displayed.' : 'Profile preparation failed. Available chart records remain visible.'}</strong><p>{profileError}</p><button type="button" onClick={refresh} disabled={profileLoading}>Retry from EHR</button></div>}
+        <div className="chart-status" role="status"><span>{profileLoading ? profile ? 'Refreshing profile · previous record remains visible until updated' : 'EHR records first · profile preparation in progress' : profile ? 'Reconciled patient profile' : 'EHR records only'}</span><span>{updated ? `Updated ${formatDateTime(updated)}` : record?.retrievedAt ? `Record retrieved ${formatDateTime(record.retrievedAt)}` : ''}</span></div>
+        {recordError && !record && <div className="notice error" role="alert"><strong>EHR records could not be loaded.</strong><p>{recordError}</p>{profileLoading && <p>The profile request is still running.</p>}</div>}
+        {profileError && <div className="notice error" role="alert"><strong>{profile ? 'Refresh failed. The previous profile is still displayed.' : 'Profile preparation failed. Available EHR records remain visible.'}</strong><p>{profileError}</p><button type="button" onClick={refresh} disabled={profileLoading}>Retry from EHR</button></div>}
         <CoverageNotice coverage={record?.coverage} />
         {profileLoading && <Progress progress={progress} />}
         <div className="chart-layout">
           <EpisodeRail episodes={record?.episodes} record={record} selected={episodeId} onSelect={selectEpisode} loading={!record && recordLoading} error={recordError} />
           <main id="main-content" className="main-column" tabIndex="-1" ref={mainRef}>
-            {episode ? <EpisodeCourse key={`course-${draftKey}`} dfn={dfn} episode={episode} profile={profile} loading={profileLoading} factsById={factsById} onSource={openSource} onNarrative={(next) => setEpisodeDraft({ key: draftKey, narrative: next })} /> : <ClinicalCourse narrative={profile?.narrative} episodeCount={record?.episodes?.length || 0} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={openSource} loading={profileLoading} />}
-            <nav className="section-jumps" aria-label="Jump to chart section">{jumps.map(([id, label, count]) => <a key={id} href={`#${id}`}>{label} <span>({count})</span></a>)}</nav>
+            {episode ? <EpisodeCourse usage={usage} key={`course-${draftKey}`} dfn={dfn} episode={episode} profile={profile} loading={profileLoading} factsById={factsById} onSource={openSource} onNarrative={(next) => setEpisodeDraft({ key: draftKey, narrative: next })} /> : <ClinicalCourse usage={usage} narrative={profile?.narrative} episodeCount={record?.episodes?.length || 0} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={openSource} loading={profileLoading} />}
+            <nav className="section-jumps" aria-label="Jump to record section">{jumps.map(([id, label, count]) => <a key={id} href={`#${id}`}>{label} <span>({count})</span></a>)}</nav>
             <Findings key={`findings-${episodeId || 'all'}`} findings={findings} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
             <Connections key={`connections-${episodeId || 'all'}`} links={links} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
-            <Sections key={`sections-${episodeId || 'all'}`} view={view} record={record} narrative={narrative} factsById={factsById} onSource={openSource} loading={recordLoading || profileLoading} error={recordError || profileError} />
-            <footer className="page-footer">Source chart remains the clinical record. Review all AI-drafted content before clinical use.</footer>
+            <Sections profile={profile} episodeId={episodeId} key={`sections-${episodeId || 'all'}`} view={view} record={record} narrative={narrative} factsById={factsById} onSource={openSource} loading={recordLoading || profileLoading} error={recordError || profileError} />
+            <footer className="page-footer">The EHR remains the clinical record. Review AI-drafted content before clinical use.</footer>
           </main>
         </div>
       </div>
@@ -94,5 +96,5 @@ export default function App() {
     window.history.pushState({}, '', url); setDfn(next);
   }
   if (dfn) return <PatientWorkspace key={dfn} dfn={dfn} onOpen={openPatient} />;
-  return <div className="app-shell"><Header dfn="" onOpen={openPatient} busy={false} /><main className="welcome-card card"><p className="eyebrow">A clear view of the patient chart</p><h1>Open a patient profile</h1><p>Enter a patient ID above to review episodes, medications, allergies and a clinical course linked to its chart sources.</p><p className="muted">No patient is selected.</p></main></div>;
+  return <div className="app-shell"><Header dfn="" onOpen={openPatient} busy={false} /><main className="welcome-card card"><p className="eyebrow">A clear view of the patient record</p><h1>Open a patient profile</h1><p>Enter a patient ID above to review episodes, medications, allergies and a clinical course linked to its record sources.</p><p className="muted">No patient is selected.</p></main></div>;
 }

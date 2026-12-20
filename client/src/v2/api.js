@@ -56,3 +56,7 @@ export async function draftEpisode(dfn, episodeId, signal, onProgress) {
   const response = await request(`/patients/${encodeURIComponent(dfn)}/episodes/${encodeURIComponent(episodeId)}/draft`, { signal, body: { async: true } });
   return summaryResult(response, signal, onProgress);
 }
+
+export async function getUsage(signal) {
+  return (await request('/usage', { signal })).data;
+}

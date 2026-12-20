@@ -189,3 +189,37 @@ read by AI rather than pretending there is nothing in them.
 Per patient: extraction (1 per ~60k chars of notes) + ingredient lookup (1) +
 connections (1) + narrative (1) ≈ 4 calls; all cached by input hash, so Regenerate
 with unchanged notes re-runs only what changed.
+
+## Addendum (2026-12-20): clinical map, usage
+
+### `profile.clinicalMap`
+One LLM call (`clinical_map`) after reconciliation maps the patient's own diagnoses, allergies and
+medications to each other using short aliases (D1, A1, M1) that the server resolves; unknown aliases
+are dropped. Matches come from model knowledge of typical drug use unless a quote-verified
+connection states them.
+
+```
+clinicalMap: {
+  basisNote: string,
+  diagnoses: [{ id: 'dxg:<key>', name, primary, coded, noteOnly, factIds, episodeIds, firstDate, lastDate,
+    treatments: [{ medKey, name, factIds, statuses, firstDate, lastDate, episodeIds,
+                   origin: 'record'|'note'|'both', basis: 'stated'|'typical-use', sameEpisode }],
+    noteFactIds,      // note facts that mention this diagnosis (deterministic token match)
+    findingIds }],
+  allergies: [{ id: 'alg:<key>', name, reactions, severe, sources: ['list'|'note'], factIds, firstDate,
+    exposures: [{ medKey, name, factIds, statuses, firstDate, lastDate,
+                  relation: 'same-drug'|'cross-reactive', drugClass, basis: 'ingredient-match'|'model-knowledge' }],
+    findingIds }],
+}
+```
+New finding kind `allergy-cross-reactivity` (medium, subject = allergen key) when a cross-reactive
+drug was given or is active/ordered.
+
+### Usage
+`profile.ai.usage = { calls, inputTokens, outputTokens, byStage: { [callName]: { calls, inputTokens, outputTokens } } }`
+`profile.ai.cooldowns = [{ model, until, reason }]`
+`GET /api/usage → { resetsAt, models: [{ model, today: { requests, inputTokens, outputTokens },
+  lastMinute: { requests, inputTokens }, limits: { rpm, tpm, rpd } | null, cooldownUntil }] }`
+Limits come from `GEMINI_LIMITS` (e.g. `gemini-3.5-flash-lite=15/250000/1000`), read off the
+project's AI Studio rate-limit page; the server paces to them and skips a model whose daily quota
+is spent.

@@ -35,13 +35,13 @@ test('llm=null yields records-only sections and findings with explicit AI error 
   assert.equal(profile.coverage.notesWithText, 2);
 });
 
-test('full pipeline uses four calls, preserves source record, and returns measured coverage', async () => {
+test('full pipeline uses five calls, preserves source record, and returns measured coverage', async () => {
   const llm = fakeLlm();
   const before = structuredClone(fixture);
   const progress = [];
   const profile = await buildProfile(fixture, { llm, onProgress: (event) => progress.push(event) });
   assert.equal(profile.ai.mode, 'full');
-  assert.equal(profile.ai.calls, 4);
+  assert.equal(profile.ai.calls, 5);
   assert.equal(profile.ai.model, 'fake-gemini');
   const connectionInput = JSON.parse(llm.requests.find((request) => request.name === 'connections').prompt);
   assert.deepEqual(connectionInput.facts.find((fact) => fact.id === medId).episodes, [2]);

@@ -1545,8 +1545,41 @@
   "ai": {
     "provider": "gemini",
     "model": "gemini-3.5-flash-lite",
-    "calls": 4,
-    "mode": "full"
+    "calls": 5,
+    "mode": "full",
+    "usage": {
+      "calls": 5,
+      "inputTokens": 12400,
+      "outputTokens": 2440,
+      "byStage": {
+        "extraction": {
+          "calls": 1,
+          "inputTokens": 4200,
+          "outputTokens": 520
+        },
+        "ingredients": {
+          "calls": 1,
+          "inputTokens": 800,
+          "outputTokens": 120
+        },
+        "connections": {
+          "calls": 1,
+          "inputTokens": 1900,
+          "outputTokens": 280
+        },
+        "clinical_map": {
+          "calls": 1,
+          "inputTokens": 2400,
+          "outputTokens": 670
+        },
+        "narrative": {
+          "calls": 1,
+          "inputTokens": 3100,
+          "outputTokens": 850
+        }
+      }
+    },
+    "cooldowns": []
   },
   "coverage": {
     "notesRead": 2,
@@ -1555,5 +1588,158 @@
     "factsRejected": 0,
     "sentencesDropped": 1,
     "linksDropped": 0
+  },
+  "clinicalMap": {
+    "basisNote": "Medication links reflect typical drug use unless explicitly stated in a cited note; they do not establish the prescribing indication.",
+    "diagnoses": [
+      {
+        "id": "dxg:typhoid-meningitis",
+        "name": "TYPHOID MENINGITIS",
+        "primary": true,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:106"
+        ],
+        "episodeIds": [
+          "1-19556254"
+        ],
+        "firstDate": "2026-12-14",
+        "lastDate": "2026-12-14",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:essential-primary-hypertension",
+        "name": "ESSENTIAL (PRIMARY) HYPERTENSION",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:107"
+        ],
+        "episodeIds": [
+          "1-19556254"
+        ],
+        "firstDate": "2026-12-14",
+        "lastDate": "2026-12-14",
+        "treatments": [
+          {
+            "medKey": "verapamil",
+            "name": "Calaptin (verapamil)",
+            "factIds": [
+              "med:2724"
+            ],
+            "statuses": [
+              "UNRELEASED"
+            ],
+            "firstDate": "",
+            "lastDate": "",
+            "episodeIds": [
+              "1-19556254"
+            ],
+            "origin": "record",
+            "basis": "typical-use",
+            "sameEpisode": true
+          }
+        ],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:atrial-fibrillation",
+        "name": "Atrial fibrillation",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:92"
+        ],
+        "episodeIds": [
+          "1-19556254"
+        ],
+        "firstDate": "2026-12-14",
+        "lastDate": "2026-12-14",
+        "treatments": [
+          {
+            "medKey": "verapamil",
+            "name": "Calaptin (verapamil)",
+            "factIds": [
+              "med:2724"
+            ],
+            "statuses": [
+              "UNRELEASED"
+            ],
+            "firstDate": "",
+            "lastDate": "",
+            "episodeIds": [
+              "1-19556254"
+            ],
+            "origin": "record",
+            "basis": "typical-use",
+            "sameEpisode": true
+          }
+        ],
+        "noteFactIds": [],
+        "findingIds": []
+      }
+    ],
+    "allergies": [
+      {
+        "id": "alg:dacarbazine",
+        "name": "DACARBAZINE",
+        "reactions": [
+          "ALOPECIA",
+          "AGRANULOCYTOSIS"
+        ],
+        "severe": true,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:50"
+        ],
+        "firstDate": "2026-12-20",
+        "exposures": [],
+        "findingIds": []
+      },
+      {
+        "id": "alg:paracetamol",
+        "name": "paracetamol",
+        "reactions": [
+          "medication"
+        ],
+        "severe": false,
+        "sources": [
+          "note"
+        ],
+        "factIds": [
+          "nf:46950582:38:allergy"
+        ],
+        "firstDate": "2026-12-07",
+        "exposures": [
+          {
+            "medKey": "paracetamol",
+            "name": "Paracetamol",
+            "factIds": [
+              "nf:46950581:11:medication"
+            ],
+            "statuses": [
+              "given"
+            ],
+            "firstDate": "2026-12-07",
+            "lastDate": "2026-12-07",
+            "relation": "same-drug",
+            "drugClass": "",
+            "basis": "ingredient-match"
+          }
+        ],
+        "findingIds": [
+          "finding:allergy-not-on-list:paracetamol",
+          "finding:allergy-medication-conflict:paracetamol"
+        ]
+      }
+    ]
   }
 }

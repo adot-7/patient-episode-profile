@@ -12,6 +12,7 @@ export const allergyId = `nf:46950582:${fixture.notes[1].text.indexOf(allergyFac
 export function fakeLlm(overrides = {}) {
   const requests = [];
   const responses = { note_facts: { facts: [medicationFact, allergyFact] }, ingredient_lookup: { items: [] },
+    clinical_map: { treatments: [], allergyExposures: [] },
     connections: { links: [] }, narrative: {
       headline: { text: 'Paracetamol allergy needs attention.', factIds: [allergyId] },
       story: [{ text: 'Paracetamol 1000 mg was given on 07 Dec 2026.', factIds: [medId] },

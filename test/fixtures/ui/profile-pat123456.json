@@ -77282,6 +77282,18 @@
         "rad:2754"
       ],
       "subject": "orders"
+    },
+    {
+      "id": "finding:allergy-cross-reactivity:amoxicillin",
+      "kind": "allergy-cross-reactivity",
+      "severity": "medium",
+      "subject": "amoxicillin",
+      "title": "Related beta-lactam antibiotic ordered with amoxicillin allergy recorded",
+      "detail": "Elmero (meropenem) has an active order dated 21 Sep 2026. Possible cross-reactivity is based on model knowledge; no reaction to this order is documented.",
+      "factIds": [
+        "allergy:30",
+        "med:2228"
+      ]
     }
   ],
   "links": [],
@@ -77363,7 +77375,41 @@
     "model": "gemini-3.5-flash-lite",
     "calls": 4,
     "mode": "records-only",
-    "error": "ingredients: Gemini response was truncated."
+    "error": "ingredients: Gemini response was truncated.",
+    "usage": {
+      "calls": 4,
+      "inputTokens": 54600,
+      "outputTokens": 4200,
+      "byStage": {
+        "extraction": {
+          "calls": 1,
+          "inputTokens": 24000,
+          "outputTokens": 1200
+        },
+        "ingredients": {
+          "calls": 1,
+          "inputTokens": 16000,
+          "outputTokens": 800
+        },
+        "clinical_map": {
+          "calls": 1,
+          "inputTokens": 8200,
+          "outputTokens": 1300
+        },
+        "narrative": {
+          "calls": 1,
+          "inputTokens": 6400,
+          "outputTokens": 900
+        }
+      }
+    },
+    "cooldowns": [
+      {
+        "model": "gemini-3.5-flash-lite",
+        "until": "2026-12-20T14:25:30Z",
+        "reason": "Per-minute request limit; retry after pacing interval."
+      }
+    ]
   },
   "coverage": {
     "notesRead": 9,
@@ -77372,5 +77418,740 @@
     "factsRejected": 0,
     "sentencesDropped": 3,
     "linksDropped": 1
+  },
+  "clinicalMap": {
+    "basisNote": "Medication links reflect typical drug use unless explicitly stated in a cited note; they do not establish the prescribing indication.",
+    "diagnoses": [
+      {
+        "id": "dxg:gummata-and-ulcers-due-to-yaws",
+        "name": "GUMMATA AND ULCERS DUE TO YAWS",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:1",
+          "diagnosis:23",
+          "diagnosis:3",
+          "diagnosis:5"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-10",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:other-specified-leptospiral-infections",
+        "name": "OTHER SPECIFIED LEPTOSPIRAL INFECTIONS",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:10",
+          "diagnosis:2",
+          "diagnosis:4",
+          "diagnosis:6"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-09",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:coccidioidomycosis-unspecified",
+        "name": "COCCIDIOIDOMYCOSIS, UNSPECIFIED",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:11",
+          "diagnosis:15"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-09",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:other-specified-dermatomycoses",
+        "name": "OTHER SPECIFIED DERMATOMYCOSES",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:12",
+          "diagnosis:16",
+          "diagnosis:21"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-10",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:pinta-unspecified",
+        "name": "PINTA, UNSPECIFIED",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:13",
+          "diagnosis:18",
+          "diagnosis:25",
+          "diagnosis:34"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-21",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:histoplasma-capsulatum-meningitis",
+        "name": "HISTOPLASMA CAPSULATUM MENINGITIS",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:14",
+          "diagnosis:20",
+          "diagnosis:32"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-11",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:primary-extrapulmonary-coccidioidomycosis",
+        "name": "PRIMARY EXTRAPULMONARY COCCIDIOIDOMYCOSIS",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:19",
+          "diagnosis:22"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-10",
+        "lastDate": "2026-07-10",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:dermatophytosis-of-other-specified-sites",
+        "name": "DERMATOPHYTOSIS OF OTHER SPECIFIED SITES",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:26"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-10",
+        "lastDate": "2026-07-10",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:infection-by-histoplasma-duboisii-with-mention-of-other-manifestation",
+        "name": "INFECTION BY HISTOPLASMA DUBOISII WITH MENTION OF OTHER MANIFESTATION",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:33"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-21",
+        "lastDate": "2026-07-21",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:histoplasmosis-pneumonia",
+        "name": "HISTOPLASMOSIS PNEUMONIA",
+        "primary": true,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:51"
+        ],
+        "episodeIds": [
+          "1-9013"
+        ],
+        "firstDate": "2026-09-16",
+        "lastDate": "2026-09-16",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:aspergillosis",
+        "name": "ASPERGILLOSIS",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:52"
+        ],
+        "episodeIds": [
+          "1-9013"
+        ],
+        "firstDate": "2026-09-16",
+        "lastDate": "2026-09-16",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:dermatophytosis-of-nail",
+        "name": "DERMATOPHYTOSIS OF NAIL",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:8"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-09",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:zygomycosis-phycomycosis-or-mucormycosis-",
+        "name": "ZYGOMYCOSIS (PHYCOMYCOSIS OR MUCORMYCOSIS)",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "diagnosis:9"
+        ],
+        "episodeIds": [
+          "1-1"
+        ],
+        "firstDate": "2026-07-09",
+        "lastDate": "2026-07-09",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:essential-primary-hypertension",
+        "name": "Essential (primary) hypertension",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:13",
+          "problem:14",
+          "problem:17",
+          "problem:18",
+          "problem:19",
+          "problem:25",
+          "problem:26",
+          "problem:49",
+          "problem:57"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2024-05-19",
+        "lastDate": "2026-07-13",
+        "treatments": [
+          {
+            "medKey": "verapamil",
+            "name": "Calaptin (verapamil)",
+            "factIds": [
+              "med:1842",
+              "med:1843",
+              "med:1844"
+            ],
+            "statuses": [
+              "UNRELEASED"
+            ],
+            "firstDate": "",
+            "lastDate": "",
+            "episodeIds": [
+              "1-9013"
+            ],
+            "origin": "record",
+            "basis": "typical-use",
+            "sameEpisode": false
+          }
+        ],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:coronary-artery-disease",
+        "name": "Coronary artery disease",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:15",
+          "problem:16",
+          "problem:31",
+          "problem:41",
+          "problem:45",
+          "problem:73"
+        ],
+        "episodeIds": [
+          "2-4",
+          "1-9013"
+        ],
+        "firstDate": "2024-05-19",
+        "lastDate": "2026-09-28",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:parkinson-s-disease",
+        "name": "Parkinson's disease",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:32",
+          "problem:36",
+          "problem:66",
+          "problem:67"
+        ],
+        "episodeIds": [
+          "2-4",
+          "1-9013"
+        ],
+        "firstDate": "2026-07-01",
+        "lastDate": "2026-08-04",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:epilepsy-unspecified-not-intractable",
+        "name": "Epilepsy, unspecified, not intractable",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:35",
+          "problem:37"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-01",
+        "lastDate": "2026-07-01",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:gastro-esophageal-reflux-disease-without-esophagitis",
+        "name": "Gastro-esophageal reflux disease without esophagitis",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:39"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-01",
+        "lastDate": "2026-07-01",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:atrial-fibrillation",
+        "name": "Atrial fibrillation",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:42",
+          "problem:44"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-01",
+        "lastDate": "2026-07-01",
+        "treatments": [
+          {
+            "medKey": "verapamil",
+            "name": "Calaptin (verapamil)",
+            "factIds": [
+              "med:1842",
+              "med:1843",
+              "med:1844"
+            ],
+            "statuses": [
+              "UNRELEASED"
+            ],
+            "firstDate": "",
+            "lastDate": "",
+            "episodeIds": [
+              "1-9013"
+            ],
+            "origin": "record",
+            "basis": "typical-use",
+            "sameEpisode": false
+          }
+        ],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:congestive-heart-failure-unspecified",
+        "name": "Congestive heart failure, unspecified",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:46"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-07",
+        "lastDate": "2026-07-07",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:type-2-diabetes-mellitus-without-complications",
+        "name": "Type 2 diabetes mellitus without complications",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:47",
+          "problem:63"
+        ],
+        "episodeIds": [
+          "2-4",
+          "1-9013"
+        ],
+        "firstDate": "2026-07-02",
+        "lastDate": "2026-08-03",
+        "treatments": [
+          {
+            "medKey": "empagliflozin-metformin",
+            "name": "Jardiance Met (empagliflozin / metformin)",
+            "factIds": [
+              "med:2570"
+            ],
+            "statuses": [
+              "ACTIVE"
+            ],
+            "firstDate": "2026-11-16",
+            "lastDate": "2026-11-21",
+            "episodeIds": [
+              "2-509013"
+            ],
+            "origin": "record",
+            "basis": "typical-use",
+            "sameEpisode": false
+          }
+        ],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:candidal-endocarditis",
+        "name": "CANDIDAL ENDOCARDITIS",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:48"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-11",
+        "lastDate": "2026-07-11",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:acute-upper-respiratory-infection",
+        "name": "Acute upper respiratory infection",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:58"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-15",
+        "lastDate": "2026-07-15",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:hypothyroidism-unspecified",
+        "name": "Hypothyroidism, unspecified",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:59"
+        ],
+        "episodeIds": [
+          "2-4"
+        ],
+        "firstDate": "2026-07-01",
+        "lastDate": "2026-07-01",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:chronic-obstructive-pulmonary-disease",
+        "name": "Chronic obstructive pulmonary disease",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:62"
+        ],
+        "episodeIds": [
+          "1-9013"
+        ],
+        "firstDate": "2026-08-03",
+        "lastDate": "2026-08-03",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:crohn-s-disease-unspecified",
+        "name": "Crohn's disease, unspecified",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:68"
+        ],
+        "episodeIds": [
+          "1-9013"
+        ],
+        "firstDate": "2026-08-03",
+        "lastDate": "2026-08-03",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:migraine-unspecified-not-intractable",
+        "name": "Migraine, unspecified, not intractable",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:69"
+        ],
+        "episodeIds": [
+          "1-9013"
+        ],
+        "firstDate": "2026-08-03",
+        "lastDate": "2026-08-03",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      },
+      {
+        "id": "dxg:essential",
+        "name": "Essential",
+        "primary": false,
+        "coded": true,
+        "noteOnly": false,
+        "factIds": [
+          "problem:72"
+        ],
+        "episodeIds": [
+          "1-9013"
+        ],
+        "firstDate": "2026-09-28",
+        "lastDate": "2026-09-28",
+        "treatments": [],
+        "noteFactIds": [],
+        "findingIds": []
+      }
+    ],
+    "allergies": [
+      {
+        "id": "alg:dairy-products",
+        "name": "DAIRY PRODUCTS",
+        "reactions": [
+          "AGITATION"
+        ],
+        "severe": false,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:10"
+        ],
+        "firstDate": "2026-07-09",
+        "exposures": [],
+        "findingIds": []
+      },
+      {
+        "id": "alg:maltose",
+        "name": "MALTOSE",
+        "reactions": [
+          "AGITATION"
+        ],
+        "severe": false,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:17"
+        ],
+        "firstDate": "",
+        "exposures": [],
+        "findingIds": []
+      },
+      {
+        "id": "alg:citrated-caffeine",
+        "name": "CITRATED CAFFEINE",
+        "reactions": [
+          "FAINTNESS"
+        ],
+        "severe": false,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:26"
+        ],
+        "firstDate": "2026-08-03",
+        "exposures": [],
+        "findingIds": []
+      },
+      {
+        "id": "alg:invest-drugs-for-psychosis-and-post-tramatic-stress-disorder",
+        "name": "INVEST DRUGS FOR PSYCHOSIS AND POST TRAMATIC STRESS DISORDER",
+        "reactions": [
+          "ANAPHYLAXIS",
+          "ALOPECIA",
+          "AGITATION",
+          "AGRANULOCYTOSIS",
+          "CONGESTION",
+          "NASAL",
+          "CONJUNCTIVAL CONGESTION"
+        ],
+        "severe": true,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:27"
+        ],
+        "firstDate": "2026-08-03",
+        "exposures": [],
+        "findingIds": []
+      },
+      {
+        "id": "alg:amoxicillin",
+        "name": "AMOXICILLIN",
+        "reactions": [
+          "AGITATION"
+        ],
+        "severe": false,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:30"
+        ],
+        "firstDate": "2026-08-05",
+        "exposures": [
+          {
+            "medKey": "meropenem",
+            "name": "Elmero (meropenem)",
+            "factIds": [
+              "med:2228"
+            ],
+            "statuses": [
+              "ACTIVE"
+            ],
+            "firstDate": "2026-09-21",
+            "lastDate": "2026-09-21",
+            "relation": "cross-reactive",
+            "drugClass": "Carbapenem antibiotic",
+            "basis": "model-knowledge"
+          }
+        ],
+        "findingIds": [
+          "finding:allergy-cross-reactivity:amoxicillin"
+        ]
+      },
+      {
+        "id": "alg:drainable-pouch-clamp",
+        "name": "DRAINABLE POUCH CLAMP",
+        "reactions": [
+          "AGRANULOCYTOSIS"
+        ],
+        "severe": true,
+        "sources": [
+          "list"
+        ],
+        "factIds": [
+          "allergy:45"
+        ],
+        "firstDate": "2026-11-11",
+        "exposures": [],
+        "findingIds": []
+      }
+    ]
   }
 }

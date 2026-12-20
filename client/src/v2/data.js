@@ -33,6 +33,7 @@ export function uniqueConnections(links = [], factsById) {
 
 const findingIssues = {
   'allergy-not-on-list': 'Allergy documented in a note but not on the allergy list',
+  'allergy-cross-reactivity': 'Related drug given or ordered — possible cross-reactivity',
   'allergy-medication-conflict': 'Given despite a documented allergy',
   'medication-not-on-orders': 'Given per a note with no matching medication order',
   'order-status-mismatch': 'Order still active, but a note says it was held or stopped',
@@ -45,7 +46,7 @@ export function groupFindings(findings = []) {
   const info = findings.filter((finding) => finding.severity === 'info');
   const rank = (severity) => severity === 'high' ? 0 : 1;
   for (const finding of findings.filter((item) => item.severity !== 'info')) {
-    const subject = String(finding.subject || finding.id?.split(':').slice(2).join(':') || finding.title || 'Chart finding').trim().toLowerCase();
+    const subject = String(finding.subject || finding.id?.split(':').slice(2).join(':') || finding.title || 'Record finding').trim().toLowerCase();
     if (!subjects.has(subject)) subjects.set(subject, { subject, title: titleCase(subject), severity: finding.severity, issues: [] });
     const group = subjects.get(subject);
     if (rank(finding.severity) < rank(group.severity)) group.severity = finding.severity;
@@ -67,7 +68,7 @@ export function riskItems(narrative) {
     ...risk,
     priority: Object.hasOwn(rank, risk.priority) ? risk.priority : 'low',
     priorityLabel: titleCase(Object.hasOwn(rank, risk.priority) ? risk.priority : 'low'),
-    basisLabel: risk.basis === 'documented' ? 'Documented in chart' : 'Clinical reasoning · not stated in chart',
+    basisLabel: risk.basis === 'documented' ? 'Documented in record' : 'Clinical reasoning · not stated in record',
     factIds: [...new Set(risk.factIds || [])],
   })).sort((a, b) => rank[a.priority] - rank[b.priority]);
 }
@@ -125,7 +126,7 @@ export function sectionView(sections = {}, record, episodeId) {
 }
 
 function row(item, category) {
-  return { ...item, name: item.name || item.allergen || 'Unnamed chart item', category,
+  return { ...item, name: item.name || item.allergen || 'Unnamed record item', category,
     detail: item.detail || item.sig || item.remark || [item.reactionType, item.symptoms, item.observedHistorical].filter(Boolean).join(' · '),
     origin: 'record', factIds: [item.id], sources: item.source ? [item.source] : [] };
 }

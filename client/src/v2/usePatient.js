@@ -30,7 +30,7 @@ export default function usePatient(dfn) {
       if (!controller.signal.aborted && next) setProgress(next);
     }, revision > 0).then((result) => {
       if (controller.signal.aborted) return;
-      if (!result.record || !result.sections) throw new Error('The profile response did not include chart records and sections.');
+      if (!result.record || !result.sections) throw new Error('The profile response did not include EHR records and sections.');
       setProfile(result); setRecord(result.record); setRecordError(''); setUpdated(new Date());
     }).catch((error) => {
       if (!controller.signal.aborted) setProfileError(error.message);

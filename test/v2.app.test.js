@@ -67,6 +67,7 @@ test('only the v2 API routes and SPA routes are registered at root or a normaliz
       const apiRoutes = routes.filter((route) => route.path.startsWith(`${prefix}/api/`));
       assert.deepEqual(apiRoutes.map((route) => [Object.keys(route.methods), route.path]), [
         [['get'], `${prefix}/api/health`],
+        [['get'], `${prefix}/api/usage`],
         [['get'], `${prefix}/api/patients/:dfn/record`],
         [['post'], `${prefix}/api/patients/:dfn/profile`],
         [['post'], `${prefix}/api/patients/:dfn/episodes/:episodeId/draft`],

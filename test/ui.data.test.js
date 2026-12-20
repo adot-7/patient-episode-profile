@@ -164,8 +164,8 @@ test('risks tolerate older profiles and format both bases, priorities, and dedup
   const before = structuredClone(risks);
   const formatted = riskItems({ risks });
   assert.deepEqual(formatted.map((risk) => risk.priorityLabel), ['High', 'Moderate', 'Low']);
-  assert.equal(formatted[1].basisLabel, 'Clinical reasoning · not stated in chart');
-  assert.equal(formatted[2].basisLabel, 'Documented in chart');
+  assert.equal(formatted[1].basisLabel, 'Clinical reasoning · not stated in record');
+  assert.equal(formatted[2].basisLabel, 'Documented in record');
   assert.deepEqual(formatted[2].factIds, ['a']);
   assert.equal(formatted[1].watch, 'Symptoms');
   assert.equal(formatted[1].reasoning, 'Inferred');

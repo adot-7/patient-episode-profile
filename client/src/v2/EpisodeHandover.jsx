@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { draftEpisode } from './api.js';
 import ClinicalCourse from './Handover.jsx';
 
-export default function EpisodeCourse({ dfn, episode, profile, loading, factsById, onSource, onNarrative }) {
+export default function EpisodeCourse({ dfn, episode, profile, loading, factsById, onSource, onNarrative, usage }) {
   const [narrative, setNarrative] = useState(null);
   const [drafting, setDrafting] = useState(false);
   const [error, setError] = useState('');
@@ -21,5 +21,5 @@ export default function EpisodeCourse({ dfn, episode, profile, loading, factsByI
     } catch (failure) { if (!controller.signal.aborted) setError(failure.message); }
     finally { if (!controller.signal.aborted) setDrafting(false); }
   }
-  return <ClinicalCourse narrative={narrative} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={onSource} episode={episode} onDraft={draft} drafting={drafting} error={error} loading={loading} />;
+  return <ClinicalCourse usage={usage} narrative={narrative} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={onSource} episode={episode} onDraft={draft} drafting={drafting} error={error} loading={loading} />;
 }

@@ -18,8 +18,29 @@ export function configuredGeminiModels() {
     .map((model) => model.trim()).filter(Boolean))];
 }
 
+// "model=rpm/tpm/rpd,model2=..." — copy the numbers from the project's AI Studio rate-limit page.
+export function parseLimits(text = '') {
+  const limits = new Map();
+  for (const part of String(text).split(',')) {
+    const match = part.trim().match(/^([^=\s]+)\s*=\s*(\d*)\/(\d*)\/(\d*)$/);
+    if (match) limits.set(match[1], { rpm: Number(match[2]) || null, tpm: Number(match[3]) || null, rpd: Number(match[4]) || null });
+  }
+  return limits;
+}
+
+// Gemini daily quotas reset at midnight Pacific time.
+function pacificDay(now = Date.now()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(now));
+}
+export function nextPacificMidnight(now = Date.now()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23',
+    hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(now)).map((part) => [part.type, part.value]));
+  const elapsed = ((Number(parts.hour) * 60 + Number(parts.minute)) * 60 + Number(parts.second)) * 1000 + (now % 1000);
+  return now + 24 * 3600 * 1000 - elapsed;
+}
+
 export function createLlm({ apiKey, models = configuredGeminiModels(), minIntervalMs = 4500,
-  timeoutMs = 180000, fetchImpl = globalThis.fetch } = {}) {
+  timeoutMs = 180000, fetchImpl = globalThis.fetch, limits = new Map(), now = () => Date.now() } = {}) {
   const modelList = [...new Set(models.map((model) => model.trim()).filter(Boolean))];
   const redact = (value) => {
     let message = String(value);
@@ -35,12 +56,58 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
   let lastRequestAt = 0;
   let calls = 0;
   let lastModel = null;
+  const events = []; // { at, model, inputTokens } within the last minute, for RPM/TPM pacing
+  const daily = new Map(); // model → { day, requests, inputTokens, outputTokens }
+  const totals = { inputTokens: 0, outputTokens: 0, byName: {} };
+  const dayOf = (model) => {
+    const day = pacificDay(now());
+    if (daily.get(model)?.day !== day) daily.set(model, { day, requests: 0, inputTokens: 0, outputTokens: 0 });
+    return daily.get(model);
+  };
+  const lastMinute = (model) => {
+    while (events.length && events[0].at <= now() - 60000) events.shift();
+    const mine = events.filter((event) => event.model === model);
+    return { requests: mine.length, inputTokens: mine.reduce((sum, event) => sum + event.inputTokens, 0), oldest: mine[0]?.at };
+  };
+  // Waits for the per-minute window if a configured RPM/TPM would be exceeded; returns false when the
+  // model's daily quota is spent (the caller then moves to the next model).
+  async function admit(model, estimatedTokens) {
+    const limit = limits.get(model);
+    if (!limit) return true;
+    if (limit.rpd && dayOf(model).requests >= limit.rpd) {
+      const error = new LlmError(`${model} daily request quota (${limit.rpd}) is used up until midnight Pacific time`, { status: 429, model, code: 'quota' });
+      cooldowns.set(model, { until: nextPacificMidnight(now()), error });
+      return false;
+    }
+    for (let guard = 0; guard < 3; guard += 1) {
+      const window = lastMinute(model);
+      const overRpm = limit.rpm && window.requests + 1 > limit.rpm;
+      const overTpm = limit.tpm && window.inputTokens + estimatedTokens > limit.tpm && window.requests > 0;
+      if (!overRpm && !overTpm) return true;
+      await delay(Math.max(250, (window.oldest || now()) + 60000 - now() + 50));
+    }
+    return true;
+  }
+  function record(model, name, usage, estimatedTokens) {
+    const input = Number(usage?.prompt_tokens) || estimatedTokens;
+    const output = Number(usage?.completion_tokens) || 0;
+    const day = dayOf(model);
+    day.inputTokens += input; day.outputTokens += output;
+    totals.inputTokens += input; totals.outputTokens += output;
+    const stage = totals.byName[name] || (totals.byName[name] = { calls: 0, inputTokens: 0, outputTokens: 0 });
+    stage.calls += 1; stage.inputTokens += input; stage.outputTokens += output;
+    const event = [...events].reverse().find((item) => item.model === model);
+    if (event && usage?.prompt_tokens) event.inputTokens = input;
+  }
 
   async function request(model, { name, system, prompt, schema, maxTokens = 4096 }) {
     await delay(Math.max(0, lastRequestAt + minIntervalMs - Date.now()));
     lastRequestAt = Date.now();
     calls += 1;
     lastModel = model;
+    const estimatedTokens = Math.ceil((String(system).length + String(prompt).length) / 4);
+    events.push({ at: now(), model, inputTokens: estimatedTokens });
+    dayOf(model).requests += 1;
     try {
       const response = await fetchImpl(URL, {
         method: 'POST',
@@ -66,6 +133,7 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
         throw error;
       }
       const body = await response.json();
+      record(model, name, body.usage, estimatedTokens);
       if (body.choices?.[0]?.finish_reason === 'length') {
         throw new LlmError('Gemini response was truncated.', { code: 'truncated', model });
       }
@@ -99,6 +167,10 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
         lastError = cooldown.error;
         continue;
       }
+      if (!(await admit(model, Math.ceil((String(args.system).length + String(args.prompt).length) / 4)))) {
+        lastError = cooldowns.get(model).error;
+        continue;
+      }
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
           const value = await request(model, args);
@@ -125,7 +197,17 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
       tail = task.catch(() => {});
       return task;
     },
-    stats: () => ({ calls, model: lastModel, lastModel, models: [...modelList] }),
+    stats: () => ({ calls, model: lastModel, lastModel, models: [...modelList],
+      inputTokens: totals.inputTokens, outputTokens: totals.outputTokens, byName: structuredClone(totals.byName),
+      cooldowns: [...cooldowns.entries()].filter(([, value]) => value.until > now())
+        .map(([model, value]) => ({ model, until: new Date(value.until).toISOString(), reason: value.error?.message || '' })) }),
+    usage: () => ({ resetsAt: new Date(nextPacificMidnight(now())).toISOString(),
+      models: modelList.map((model) => {
+        const day = dayOf(model); const window = lastMinute(model); const cooldown = cooldowns.get(model);
+        return { model, today: { requests: day.requests, inputTokens: day.inputTokens, outputTokens: day.outputTokens },
+          lastMinute: { requests: window.requests, inputTokens: window.inputTokens }, limits: limits.get(model) || null,
+          cooldownUntil: cooldown?.until > now() ? new Date(cooldown.until).toISOString() : null };
+      }) }),
   };
 }
 
@@ -133,5 +215,5 @@ export function createLlmFromEnv() {
   if (!process.env.GEMINI_API_KEY) return null;
   return createLlm({ apiKey: process.env.GEMINI_API_KEY, models: configuredGeminiModels(),
     minIntervalMs: Number(process.env.GEMINI_MIN_INTERVAL_MS ?? 4500),
-    timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS ?? 180000) });
+    timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS ?? 180000), limits: parseLimits(process.env.GEMINI_LIMITS) });
 }

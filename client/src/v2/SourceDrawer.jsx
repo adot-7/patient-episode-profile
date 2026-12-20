@@ -8,7 +8,7 @@ function DefinitionList({ fields }) {
 function SourceContent({ fact, record }) {
   const markRef = useRef(null);
   useEffect(() => { markRef.current?.scrollIntoView?.({ block: 'center' }); }, [fact]);
-  if (!fact) return <p className="notice error">This source was not returned with the current chart. Refresh the profile and try again.</p>;
+  if (!fact) return <p className="notice error">This source was not returned with the current record. Refresh the profile and try again.</p>;
   const source = fact.source || {};
   const episodes = record?.episodes || [];
   if (source.type === 'note') {
@@ -20,7 +20,7 @@ function SourceContent({ fact, record }) {
         ['Date / time', formatDateTime(note?.dateTime || fact.noteDateTime)], ['Author', note?.author || 'Not recorded'], ['Status', clinicalName(note?.status || 'Not recorded')], ['Episode', episodeText(note?.episodeIds || fact.episodeIds, episodes)],
       ]} />
       <p className="record-id">Record id: {source.noteIen || note?.noteIen || 'Not supplied'}</p>
-      <h4>Exact text from the chart</h4>
+      <h4>Exact text from the record</h4>
       {!text ? <p className="notice amber">The full note text is unavailable in this response.</p> : <>{!quote.mark && <p className="notice amber">Verified quote offsets are unavailable. Full note shown without highlighting.</p>}<div className="note-text">{quote.before}{quote.mark && <mark ref={markRef}>{quote.mark}</mark>}{quote.after}</div></>}
     </>;
   }
@@ -34,7 +34,7 @@ function SourceContent({ fact, record }) {
   if (episode) return <><p className="eyebrow">Episode record</p><h3>Episode {episode.number}</h3><DefinitionList fields={[
     ['Visit type', episode.visitType === 'inpatient' ? 'Inpatient' : 'Outpatient'], ['Started', formatDateTime(episode.startDateTime || episode.startDate)], ['Location', episode.location], ['Status', episode.isCurrent ? 'Current' : 'Previous episode'],
   ]} /><p className="record-id">Record id: {source.recordId || episode.id}</p></>;
-  return <><p className="eyebrow">{sourceName(source.endpoint)}</p><h3>{clinicalName(fact.name || fact.allergen) || 'Chart record'}</h3><p className="record-id">Record id: {source.recordId || 'Not supplied'}</p>
+  return <><p className="eyebrow">{sourceName(source.endpoint)}</p><h3>{clinicalName(fact.name || fact.allergen) || 'EHR record'}</h3><p className="record-id">Record id: {source.recordId || 'Not supplied'}</p>
     <DefinitionList fields={[
       ['Name', clinicalName(fact.name || fact.allergen)], ['Detail', fact.detail || fact.sig || fact.remark], ['Status', clinicalName(fact.status)], ['Date', (fact.dateTime || fact.date) && formatDateTime(fact.dateTime || fact.date)], ['Start date', fact.startDate && formatDate(fact.startDate)], ['Stop date', fact.stopDate && formatDate(fact.stopDate)], ['Episode', episodeText(fact.episodeIds, episodes)],
       ['Value', fact.value], ['Unit', fact.unit], ['Code', fact.code], [fact.ingredientSource === 'model-knowledge' ? 'Ingredient (model knowledge)' : 'Ingredient', fact.generic], ['Primary diagnosis', fact.isPrimary == null ? null : fact.isPrimary ? 'Yes' : 'No'], ['Date type', fact.dateKind], ['Reaction type', fact.reactionType], ['Symptoms', clinicalName(fact.symptoms)], ['Observed / historical', fact.observedHistorical], ['Schedule', fact.schedule], ['Duration', fact.duration], ['Service', fact.service], ['Ordered by', fact.orderedBy], ['Sample', fact.sample], ['Section', fact.section], ['Imaging type', fact.imagingType],
@@ -63,7 +63,7 @@ export default function SourceDrawer({ fact, record, onClose, openerRef }) {
   }, [onClose, openerRef]);
   return <div className="drawer-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <aside className="source-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabIndex="-1" ref={dialogRef}>
-      <header className="drawer-header"><div><p className="eyebrow">Chart evidence</p><h2 id="drawer-title">Source detail</h2></div><button type="button" ref={closeRef} onClick={onClose} aria-label="Close source drawer">Close <span aria-hidden="true">×</span></button></header>
+      <header className="drawer-header"><div><p className="eyebrow">Record evidence</p><h2 id="drawer-title">Source detail</h2></div><button type="button" ref={closeRef} onClick={onClose} aria-label="Close source drawer">Close <span aria-hidden="true">×</span></button></header>
       <div className="drawer-body" tabIndex="0" aria-label="Source content"><SourceContent fact={fact} record={record} /></div>
     </aside>
   </div>;

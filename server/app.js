@@ -29,6 +29,11 @@ export function createApp() {
       aiModel, geminiFallbackModels, sansysBaseUrl,
       geminiKeyConfigured: Boolean(process.env.GEMINI_API_KEY) });
   });
+  app.get(`${apiPath}/usage`, (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const current = getLlm();
+    res.json(current?.usage ? current.usage() : { resetsAt: null, models: [] });
+  });
   app.get(`${apiPath}/patients/:dfn/record`, async (req, res, next) => {
     try {
       res.json(await fetchPatientRecord(req.params.dfn, { fresh: req.query.fresh === 'true' }));
