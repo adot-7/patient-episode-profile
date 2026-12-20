@@ -138,7 +138,7 @@ Tests: 139 passing. Commit: `46d06ff`.
 - Footer shows today's requests per Gemini model against its daily limit, and says when
   results came from cache instead of "0 AI calls".
 
-Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests: 154 passing.
+Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests: 154 passing. Commit: `1af3278`.
 
 ---
 
