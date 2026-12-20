@@ -5,7 +5,7 @@ import { AllergyMap, DiagnosisMap } from './ClinicalMap.jsx';
 import { diagnosisRows } from './clinicalMap.js';
 import PredictiveAnalysis from './PredictiveAnalysis.jsx';
 import Status from './Status.jsx';
-import { clinicalName, formatDate, sourceName } from './format.js';
+import { uiText, clinicalName, formatDate, presentationRows, sourceName } from './format.js';
 
 const sectionEndpoints = {
   medications: ['/med/list'], diagnoses: ['/diagnosis/', '/problems/'], allergies: ['/allergies/'],
@@ -15,10 +15,10 @@ const sectionEndpoints = {
 function SectionCard({ id, title, count, record, loading, error, children, empty }) {
   const issues = Object.entries(record?.coverage?.perEndpoint || {}).filter(([endpoint, data]) =>
     sectionEndpoints[id]?.some((path) => endpoint.includes(path)) && (!data.ok || data.truncated));
-  return <section id={id} className={`card chart-card ${empty ? 'compact-empty' : ''}`} aria-labelledby={`${id}-heading`}>
+  return <section id={id} className={`card record-card ${empty ? 'compact-empty' : ''}`} aria-labelledby={`${id}-heading`}>
     <div className="card-heading"><h2 id={`${id}-heading`}>{title}</h2><span className="muted">{count} {id === 'timeline' ? (count === 1 ? 'reading' : 'readings') : (count === 1 ? 'entry' : 'entries')}</span></div>
-    {issues.map(([endpoint, data]) => <p key={endpoint} className="notice amber">{sourceName(endpoint)} {data.ok ? 'returned a partial response. This list may be incomplete.' : 'could not be loaded. Available evidence is shown below.'}</p>)}
-    {loading && !record ? <p className="empty-state" role="status">Loading EHR records…</p> : !record && error ? <p className="empty-state">Record entries are unavailable. {error}</p> : children}
+    {issues.map(([endpoint, data]) => <p key={endpoint} className="notice amber">{sourceName(endpoint)} {data.ok ? 'returned a partial response. This list may be incomplete.' : 'could not be loaded. Available sources are shown below.'}</p>)}
+    {loading && !record ? <p className="empty-state" role="status">Loading EHR records…</p> : !record && error ? <p className="empty-state">Record entries are unavailable. {uiText(error)}</p> : children}
   </section>;
 }
 
@@ -26,7 +26,7 @@ function CompactList({ rows = [], limit = 10, factsById, onSource, emptyMessage 
   const [expanded, setExpanded] = useState(false);
   if (!rows.length) return <p className="empty-state">{emptyMessage || 'No entries returned for this view.'}</p>;
   return <><ul className="compact-list">{(expanded ? rows : rows.slice(0, limit)).map((row, index) => <li key={row.id || index}>
-    <div className="compact-entry"><div><strong>{clinicalName(row.name || row.allergen)}</strong>{row.isPrimary && <span className="badge neutral">Primary</span>}{row.origin === 'note' && <span className="note-tag">note only</span>}{row.category && row.category !== 'diagnosis' && row.category !== 'symptom' && <span className="entry-category muted">{clinicalName(row.category)}</span>}</div>
+    <div className="compact-entry"><div><strong>{clinicalName(row.name || row.allergen)}</strong>{row.isPrimary && <span className="badge neutral">Primary</span>}{row.origin === 'note' && <span className="note-tag">Note only</span>}{row.category && row.category !== 'diagnosis' && row.category !== 'symptom' && <span className="entry-category muted">{clinicalName(row.category)}</span>}</div>
       <div className="compact-meta"><span className="muted">{formatDate(row.date || row.startDate || row.dateTime)}</span><RowSources row={row} factsById={factsById} onSource={onSource} /></div></div>
     {(row.detail || row.remark) && <p className="muted">{row.detail || row.remark}</p>}
   </li>)}</ul>
@@ -37,10 +37,10 @@ function CompactList({ rows = [], limit = 10, factsById, onSource, emptyMessage 
 function Allergies({ rows, factsById, onSource }) {
   if (!rows.length) return <p className="empty-state">No allergy entries returned for this view.</p>;
   return <div className="table-wrap"><table className="clinical-table allergy-table"><caption className="sr-only">Allergens, reactions and record sources</caption>
-    <thead><tr>{['Allergen', 'Reaction', 'Source', 'Date', 'Status / note-only'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+    <thead><tr>{['Allergen', 'Reaction', 'Source', 'Date', 'Status / Note only'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={row.id || index} className={row.origin === 'note' ? 'note-row' : ''}>
       <td><strong>{clinicalName(row.allergen || row.name)}</strong></td><td>{[row.reactionType, row.symptoms].filter(Boolean).join(' · ') || row.detail || <span className="muted">Not recorded</span>}</td>
-      <td><RowSources row={row} factsById={factsById} onSource={onSource} /></td><td className="date-cell">{formatDate(row.date || row.dateTime)}</td><td>{row.origin === 'note' ? <span className="note-tag">note only</span> : <Status status={row.status || row.observedHistorical} origin={row.origin} />}</td>
+      <td><RowSources row={row} factsById={factsById} onSource={onSource} /></td><td className="date-cell">{formatDate(row.date || row.dateTime)}</td><td>{row.origin === 'note' ? <span className="note-tag">Note only</span> : <Status status={row.status || row.observedHistorical} origin={row.origin} />}</td>
     </tr>)}</tbody>
   </table></div>;
 }
@@ -61,11 +61,11 @@ export default function Sections({ view, record, narrative, factsById, onSource,
   const mapped = { ...common, episodeId, findings: profile?.findings || [] };
   return <>
     <SectionCard id="medications" title="Medications" count={view.medications.length} empty={!view.medications.length} {...card}>{view.medications.length ? <SectionRows rows={view.medications} medication {...common} episodes={record?.episodes || []} /> : <p className="empty-state">No medication entries returned for this view.</p>}</SectionCard>
-    <SectionCard id="diagnoses" title="Diagnoses" count={diagnoses ? diagnosisRows(diagnoses, episodeId).length : view.diagnoses.length} empty={!(diagnoses?.length || view.diagnoses.length)} {...card}>{profile?.clinicalMap?.basisNote && <p className="muted clinical-map-basis">{profile.clinicalMap.basisNote}</p>}{diagnoses ? <DiagnosisMap rows={diagnoses} episodes={record?.episodes} risks={narrative?.risks || profile?.narrative?.risks || []} {...mapped} /> : <CompactList rows={view.diagnoses} limit={12} {...common} />}</SectionCard>
+    <SectionCard id="diagnoses" title="Diagnoses" count={diagnoses ? diagnosisRows(diagnoses, episodeId).length : view.diagnoses.length} empty={!(diagnoses?.length || view.diagnoses.length)} {...card}>{profile?.clinicalMap?.basisNote && <p className="muted clinical-map-basis">{uiText(profile.clinicalMap.basisNote)}</p>}{diagnoses ? <DiagnosisMap rows={diagnoses} episodes={record?.episodes} risks={narrative?.risks || profile?.narrative?.risks || []} {...mapped} /> : <CompactList rows={view.diagnoses} limit={12} {...common} />}</SectionCard>
     <SectionCard id="allergies" title="Allergies" count={view.allergies.length} empty={!view.allergies.length} {...card}>{allergies ? <AllergyMap rows={allergies} {...mapped} /> : <Allergies rows={view.allergies} {...common} />}</SectionCard>
     <PredictiveAnalysis narrative={narrative} {...common} />
     <SectionCard id="timeline" title="Timeline" count={view.vitals.length} {...card}><Timeline record={record} profile={profile} view={view} episodeId={episodeId} {...common} /></SectionCard>
-    <SectionCard id="presentation" title="Presentation & complaints" count={view.presentation.length} empty={!view.presentation.length} {...card}><CompactList rows={view.presentation} {...common} /></SectionCard>
+    {episodeId && <SectionCard id="presentation" title="Presentation & complaints" count={view.presentation.length} empty={!view.presentation.length} {...card}><CompactList rows={presentationRows(view.presentation)} limit={8} {...common} /></SectionCard>}
     <SectionCard id="results-history" title="Results & history" count={view.results.length + view.orders.length} empty={!view.results.length && !view.orders.length} {...card}><CompactList rows={view.results} emptyMessage="No results, plans, history or procedures returned for this view." {...common} /><Orders rows={view.orders} {...common} /></SectionCard>
   </>;
 }

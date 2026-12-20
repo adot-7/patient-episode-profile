@@ -12,6 +12,7 @@ import { makeFactIndex, sectionView } from '../client/src/v2/data.js';
 const bundle = buildSync({
   stdin: {
     contents: `
+      export { DraftingFeedback } from './Handover.jsx';
       export { default as ClinicalCourse } from './Handover.jsx';
       export { default as Findings } from './Findings.jsx';
       export { default as Connections } from './Connections.jsx';
@@ -21,6 +22,11 @@ const bundle = buildSync({
       export { default as Timeline } from './Timeline.jsx';
       export { DiagnosisMap, AllergyMap } from './ClinicalMap.jsx';
       export { getUsage } from './api.js';
+      export { SectionJumps } from './App.jsx';
+      export { default as Progress } from './Progress.jsx';
+      export { default as SourceDrawer } from './SourceDrawer.jsx';
+      export { default as Banner } from './Banner.jsx';
+      export { default as AllergyStrip } from './AllergyStrip.jsx';
       export { default as Header } from './Header.jsx';
     `,
     resolveDir: fileURLToPath(new URL('../client/src/v2/', import.meta.url)), loader: 'jsx',
@@ -30,7 +36,7 @@ const bundle = buildSync({
 });
 const compiled = { exports: {} };
 new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(createRequire(import.meta.url), compiled, compiled.exports);
-const { ClinicalCourse, Findings, Connections, PredictiveAnalysis, EpisodeRail, Sections, Header, Timeline, DiagnosisMap, AllergyMap, getUsage } = compiled.exports;
+const { DraftingFeedback, ClinicalCourse, Findings, Connections, PredictiveAnalysis, EpisodeRail, Sections, Header, Timeline, DiagnosisMap, AllergyMap, getUsage, SectionJumps, Progress, SourceDrawer, Banner, AllergyStrip } = compiled.exports;
 const fixture = (patient) => JSON.parse(fs.readFileSync(new URL(`./fixtures/ui/profile-pat${patient}.json`, import.meta.url)));
 const noop = () => {};
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
@@ -39,14 +45,14 @@ const common = (profile) => ({ factsById: makeFactIndex(profile.record, profile)
 test('clinical course starts with the eyebrow, has cited prose and no title or bullet list', () => {
   const profile = fixture('200005');
   const markup = render(ClinicalCourse, { narrative: profile.narrative, coverage: profile.coverage, ai: profile.ai, episodeCount: 2, ...common(profile) });
-  assert.match(markup, /Clinical course · across 2 episodes · AI-drafted, every sentence cited/);
+  assert.match(markup, /Clinical course · across 2 episodes · AI-drafted, every sentence linked to sources/);
   assert.match(markup, /class="course-story"/);
   assert.match(markup, /class="citation"/);
   assert.match(markup, /unsupported sentences removed/);
   assert.doesNotMatch(markup, /handover|<h2|<ul|<li/i);
   const episode = render(ClinicalCourse, { episode: { number: 4 }, onDraft: noop, ...common(profile) });
-  assert.match(episode, /Clinical course · Episode 4 · AI-drafted, every sentence cited/);
-  assert.match(episode, />Draft episode course<\/button>/);
+  assert.match(episode, /Clinical course · Episode 4 · AI-drafted, every sentence linked to sources/);
+  assert.match(episode, />Draft episode clinical course<\/button>/);
   assert.doesNotMatch(episode, /handover/i);
 });
 
@@ -100,7 +106,7 @@ test('record cards render in order without tabs, with compact limits and the com
   const rows = (prefix, count) => Array.from({ length: count }, (_, index) => item(`${prefix} ${index + 1}`));
   const sections = { diagnoses: rows('Diagnosis', 14), presentation: rows('Complaint', 12), results: rows('Result', 13), allergies: rows('Allergen', 16) };
   const view = sectionView(sections);
-  const markup = render(Sections, { view, factsById: new Map(), onSource: noop });
+  const markup = render(Sections, { view, episodeId: 'episode', factsById: new Map(), onSource: noop });
   assert.deepEqual([...markup.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((match) => match[1]), [
     'Medications', 'Diagnoses', 'Allergies', 'Predictive analysis', 'Timeline', 'Presentation &amp; complaints', 'Results &amp; history',
   ]);
@@ -108,14 +114,14 @@ test('record cards render in order without tabs, with compact limits and the com
   for (const count of [14, 12, 13]) assert.match(markup, new RegExp(`Show all ${count}`));
   assert.match(markup, /<strong>Diagnosis 12<\/strong>/);
   assert.doesNotMatch(markup, /<strong>Diagnosis 13<\/strong>/);
-  assert.match(markup, /<strong>Complaint 10<\/strong>/);
-  assert.doesNotMatch(markup, /<strong>Complaint 11<\/strong>/);
+  assert.match(markup, /<strong>Complaint 8<\/strong>/);
+  assert.doesNotMatch(markup, /<strong>Complaint 9<\/strong>/);
   assert.match(markup, /<strong>Result 10<\/strong>/);
   assert.doesNotMatch(markup, /<strong>Result 11<\/strong>/);
   assert.equal((markup.match(/<tr(?:\s|>)/g) || []).length, 17);
-  for (const label of ['Allergen', 'Reaction', 'Source', 'Date', 'Status / note-only']) assert.match(markup, new RegExp(`>${label}<`));
+  for (const label of ['Allergen', 'Reaction', 'Source', 'Date', 'Status / Note only']) assert.match(markup, new RegExp(`>${label}<`));
   const empty = render(Sections, { view: sectionView(), factsById: new Map(), onSource: noop });
-  assert.equal((empty.match(/<h2/g) || []).length, 7);
+  assert.equal((empty.match(/<h2/g) || []).length, 6);
   assert.match(empty, /No vital readings returned/);
   assert.match(empty, /No medication entries returned/);
   assert.doesNotMatch(empty, /Filter medications/);
@@ -175,7 +181,7 @@ test('allergy map displays same-drug exposure, severe reactions, related-drug kn
   const large = fixture('123456');
   const related = render(AllergyMap, { rows: large.clinicalMap.allergies, findings: large.findings, ...common(large) });
   assert.match(related, /Severe reaction recorded/);
-  assert.match(related, /Carbapenem antibiotic — possible cross-reactivity · model knowledge/);
+  assert.match(related, /Carbapenem antibiotic — possible cross-reactivity · AI drug knowledge/);
   assert.match(related, /Related drug given or ordered — possible cross-reactivity/);
   assert.match(related, /class="fact-chip"/);
 });
@@ -185,12 +191,12 @@ test('shared timeline renders all clinical lanes, per-lane text alternatives, ra
   const view = sectionView(profile.sections, profile.record);
   const markup = render(Timeline, { record: profile.record, profile, view, ...common(profile) });
   assert.equal((markup.match(/class="timeline-svg"/g) || []).length, 1);
-  for (const label of ['Episodes', 'Diagnoses', 'Medications', 'Events from notes', 'Blood pressure', 'Pulse', 'Respiration', 'Temperature', 'Pulse oximetry', 'Pain', 'Weight']) assert.ok(markup.includes(label), label);
+  for (const label of ['Episodes', 'Problems &amp; treatment', 'Other medicines', 'Events from notes', 'Blood pressure', 'Pulse', 'Respiration', 'Temperature', 'Pulse oximetry', 'Pain', 'Weight']) assert.ok(markup.includes(label), label);
   assert.match(markup, /typical adult range, not patient-specific/);
   assert.match(markup, /class="out-of-range"/);
   assert.match(markup, /timeline-secondary/);
   assert.match(markup, /Other measurements/);
-  assert.match(markup, /Inspect readings · Blood pressure/);
+  assert.match(markup, /Inspect readings \(116\)/);
   assert.match(markup, /timeline text alternative/);
   assert.match(markup, /aria-label="Timeline range"/);
   assert.match(markup, /Last 14 days of data/);
@@ -220,12 +226,12 @@ test('record-only and partially extended profiles retain fallbacks and never int
 
 test('coverage footer shows profile token usage and today model requests; cooldown notices ignore expired models', () => {
   const profile = fixture('200005');
-  const markup = render(ClinicalCourse, { ai: { ...profile.ai, cooldowns: [{ model: 'future-model', until: Date.now() + 25000 }, { model: 'expired-model', until: Date.now() - 10000 }] }, usage: { models: [{ model: profile.ai.model, today: { requests: 12 }, limits: { rpd: 1000 } }] }, ...common(profile) });
+  const markup = render(ClinicalCourse, { ai: { ...profile.ai, cooldowns: [{ model: 'gemini-3.5-flash-lite', until: Date.now() + 25000 }, { model: 'gemini-expired', until: Date.now() - 10000 }] }, usage: { models: [{ model: profile.ai.model, today: { requests: 12 }, limits: { rpd: 1000 } }] }, ...common(profile) });
   assert.match(markup, /5 AI calls · 12\.4k input \/ 2\.4k output tokens/);
-  assert.match(markup, /Today: 12 requests on gemini-3\.5-flash-lite of 1000/);
-  assert.match(markup, /Gemini future-model is cooling down — available again in ~\d+ s/);
-  assert.doesNotMatch(markup, /expired-model/);
-  assert.doesNotMatch(render(ClinicalCourse, common(profile)), /AI calls|Today:|cooling down/);
+  assert.match(markup, /Today: Gemini 3\.5 Flash Lite 12\/1000 requests/);
+  assert.match(markup, /Gemini 3\.5 Flash Lite is at its free-tier limit — available again in ~\d+ s/);
+  assert.doesNotMatch(markup, /Gemini Expired/);
+  assert.doesNotMatch(render(ClinicalCourse, common(profile)), /AI calls|Today:|free-tier limit/);
 });
 
 test('getUsage performs one GET to the local usage API and returns the optional contract', async (t) => {
@@ -239,4 +245,139 @@ test('getUsage performs one GET to the local usage API and returns the optional 
   });
   assert.deepEqual(await getUsage(), response);
   assert.equal(requests, 1);
+});
+
+test('overview omits presentation and its jump; episode presentation is chronological and limited to eight', () => {
+  const profile = fixture('123456');
+  const rows = Array.from({ length: 12 }, (_, index) => ({ id: `complaint-${index}`, name: `Complaint ${index}`, date: `2026-12-${String(index + 1).padStart(2, '0')}` }));
+  const view = { ...sectionView(profile.sections, profile.record), presentation: rows };
+  const props = { view, profile, record: profile.record, ...common(profile) };
+  const overview = render(Sections, props) + render(SectionJumps, { view, ...common(profile) });
+  assert.doesNotMatch(overview, /id="presentation"|href="#presentation"|Presentation &amp; complaints/);
+  const episode = render(Sections, { ...props, episodeId: profile.record.episodes[0].id });
+  const presentation = episode.slice(episode.indexOf('<section id="presentation"'), episode.indexOf('<section id="results-history"'));
+  assert.deepEqual([...presentation.matchAll(/<strong>Complaint (\d+)<\/strong>/g)].map((match) => Number(match[1])), [11, 10, 9, 8, 7, 6, 5, 4]);
+  assert.match(presentation, /12 Dec 2026/);
+  assert.match(presentation, /aria-label="View source for Complaint 11/);
+  assert.match(presentation, /Show all 12/);
+  assert.match(render(SectionJumps, { view, episode: profile.record.episodes[0], ...common(profile) }), /href="#presentation"/);
+});
+
+test('both fixture overviews and episode views use consistent terms in text, tooltips and accessible labels', () => {
+  for (const patient of ['123456', '200005']) {
+    const profile = fixture(patient);
+    for (const episode of [null, profile.record.episodes[0]]) {
+      const view = sectionView(profile.sections, profile.record, episode?.id);
+      const props = { view, profile, record: profile.record, episodeId: episode?.id, ...common(profile) };
+      const markup = render(Header, { dfn: patient, onOpen: noop })
+        + render(Banner, { record: profile.record })
+        + render(AllergyStrip, { rows: view.allergies, ...common(profile) })
+        + render(EpisodeRail, { episodes: profile.record.episodes, record: profile.record, onSelect: noop })
+        + render(ClinicalCourse, { narrative: profile.narrative, ai: profile.ai, coverage: profile.coverage, episode, ...common(profile) })
+        + render(SectionJumps, { view, episode, ...common(profile) })
+        + render(Findings, { findings: profile.findings, ready: true, ...common(profile) })
+        + render(Connections, { links: profile.links, ready: true, ...common(profile) })
+        + render(Sections, props);
+      // The technical AI footer value is allowed to name the specific AI.
+      const checked = markup.replace(/AI: Gemini[^<]*/g, '');
+      for (const forbidden of [/\bmodel\b/i, /chart/i, /Pending/, /\bVisit\b/, /handover/i]) {
+        const match = checked.match(forbidden);
+        assert.equal(match, null, `${patient} ${episode?.id || 'overview'}: ${match?.[0]} near ${match ? checked.slice(Math.max(0, match.index - 90), match.index + 160) : ''}`);
+      }
+    }
+  }
+});
+
+test('large overview timeline has compact geometry, one episode row and one collapsed readings inspector', () => {
+  const profile = fixture('123456');
+  const markup = render(Timeline, { record: profile.record, profile, view: sectionView(profile.sections, profile.record), ...common(profile) });
+  const svg = markup.match(/<svg class="timeline-svg" viewBox="0 0 (\d+) (\d+)"/);
+  assert.equal(Number(svg[2]), 784);
+  console.log(`pat123456 overview timeline SVG height: ${svg[2]}px`);
+  assert.equal((markup.match(/class="lane-group-header"/g) || []).length, 4);
+  assert.equal((markup.match(/class="timeline-inspect"/g) || []).length, 1);
+  assert.match(markup, /<details class="timeline-inspect"><summary>Inspect readings \(116\)<\/summary>/);
+  assert.match(markup, /role="group" aria-label="Select readings"/);
+  assert.match(markup, /Blood pressure \(38\)/);
+  assert.match(markup, /aria-pressed="true">Blood pressure/);
+  assert.match(markup, /Other measurements \(3\)/);
+  assert.doesNotMatch(markup, /vitals-other|Inspect readings ·/);
+  assert.match(markup, /Show 20 more/);
+  assert.match(markup, /Other medicines \(\d+\)/);
+  const drawing = markup.slice(markup.indexOf('<svg'), markup.indexOf('</svg>'));
+  const episodeYs = [...drawing.matchAll(/class="episode-band"/g)].map((match) => drawing.slice(drawing.lastIndexOf('<rect', match.index), match.index).match(/ y="([^"]+)"/)[1]);
+  assert.ok(episodeYs.length);
+  assert.equal(new Set(episodeYs).size, 1);
+  assert.match(drawing, /height="8"/);
+});
+
+test('drafting course and profile progress show elapsed seconds and profile cooldowns', () => {
+  const props = { episode: { number: 1 }, drafting: true, onDraft: noop, ai: { cooldowns: [{ model: 'gemini-3.5-flash-lite', until: Date.now() + 25000 }] }, factsById: new Map(), onSource: noop };
+  const markup = render(ClinicalCourse, props);
+  assert.match(markup, /class="draft-spinner"/);
+  assert.match(markup, /Drafting clinical course… 0 s/);
+  assert.match(markup, /disabled=""/);
+  assert.match(markup, /Gemini 3\.5 Flash Lite is at its free-tier limit/);
+  assert.doesNotMatch(markup, /responding slowly/);
+  const progress = render(Progress, { progress: { stage: 'narrative' }, ai: props.ai });
+  assert.match(progress, /Draft clinical course · 0 s/);
+  assert.match(progress, /Gemini 3\.5 Flash Lite is at its free-tier limit/);
+});
+
+test('source drawer uses Episode, AI drug knowledge and Not released in its UI labels', () => {
+  const profile = fixture('200005');
+  const episode = profile.record.episodes[0];
+  const markup = render(SourceDrawer, { record: profile.record, fact: { id: `episode:${episode.id}`, category: 'episode' }, onClose: noop });
+  assert.match(markup, /Episode type/);
+  assert.doesNotMatch(markup, /Visit|evidence/i);
+  const drug = render(SourceDrawer, { record: profile.record, fact: { id: 'med', ingredientSource: 'model-knowledge', generic: 'test', status: 'PENDING' }, onClose: noop });
+  assert.match(drug, /Ingredient \(AI drug knowledge\)/);
+  assert.match(drug, /Not released/);
+  assert.doesNotMatch(drug, /model|Pending/i);
+});
+
+test('slow drafting guidance appears at twenty seconds and uses the requested backup Gemini wording', () => {
+  assert.match(render(DraftingFeedback, { elapsed: 12 }), /Drafting clinical course… 12 s/);
+  assert.doesNotMatch(render(DraftingFeedback, { elapsed: 19 }), /responding slowly/);
+  const markup = render(DraftingFeedback, { elapsed: 20 });
+  assert.match(markup, /Gemini is responding slowly\. If it does not answer within 60 s the server switches to a backup Gemini model\./);
+  assert.match(markup, /class="muted"/);
+  assert.doesNotMatch(markup, /backup AI model/);
+});
+
+test('elapsed timer follows wall time, resets for each operation, and clears its interval on completion and unmount', (t) => {
+  let now = 1000;
+  const timers = new Map(); let timerId = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setInterval', (callback) => { timers.set(++timerId, callback); return timerId; });
+  t.mock.method(globalThis, 'clearInterval', (id) => timers.delete(id));
+  let state = 0; let deps; let effect; let cleanup;
+  const fakeReact = {
+    useState: () => [state, (value) => { state = value; }],
+    useEffect: (next, values) => {
+      if (!deps || values.some((value, i) => value !== deps[i])) { effect = next; deps = values; }
+    },
+  };
+  const hook = buildSync({ entryPoints: [fileURLToPath(new URL('../client/src/v2/useElapsedSeconds.js', import.meta.url))], bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react'] });
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', hook.outputFiles[0].text)(() => fakeReact, module, module.exports);
+  const renderHook = (active, key) => {
+    let value = module.exports.default(active, key);
+    if (effect) { cleanup?.(); cleanup = effect(); effect = null; value = module.exports.default(active, key); }
+    return value;
+  };
+  assert.equal(renderHook(true), 0);
+  now = 13500; timers.forEach((callback) => callback());
+  assert.equal(renderHook(true), 12);
+  now = 22500; timers.forEach((callback) => callback());
+  assert.equal(renderHook(true), 21);
+  assert.equal(renderHook(false), 0);
+  assert.equal(timers.size, 0);
+  assert.equal(renderHook(true), 0);
+  now = 26000; timers.forEach((callback) => callback());
+  assert.equal(renderHook(true), 3);
+  assert.equal(renderHook(true, 'refresh'), 0);
+  assert.equal(timers.size, 1);
+  cleanup();
+  assert.equal(timers.size, 0);
 });

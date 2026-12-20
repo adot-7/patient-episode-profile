@@ -1,3 +1,4 @@
+import { statusLabel } from './format.js';
 import { diagnosisRows } from './clinicalMap.js';
 
 export const DAY = 86400000;
@@ -124,7 +125,7 @@ export function selectMedicationLanes(medications = [], clinicalMap, factsById =
 }
 export function timelineDiagnoses(clinicalMap, fallback = [], episodeId) {
   return diagnosisRows(clinicalMap?.diagnoses ?? fallback.map((row) => ({ ...row, primary: row.isPrimary, firstDate: row.date || row.startDate, factIds: row.factIds || [row.id] })), episodeId)
-    .sort((a, b) => Number(!!b.primary) - Number(!!a.primary) || Number(!!b.treatments?.length) - Number(!!a.treatments?.length)).slice(0, 12);
+    .sort((a, b) => Number(!!b.primary) - Number(!!a.primary) || Number(!!b.treatments?.length) - Number(!!a.treatments?.length) || String(b.lastDate || b.firstDate || '').localeCompare(String(a.lastDate || a.firstDate || '')));
 }
 export function nearestReadings(groups, time) {
   return groups.map((group) => ({ ...group, nearest: group.rows.reduce((best, row) => {
@@ -148,4 +149,63 @@ export function vitalPlotPoints(group) {
     const fromF = /f/i.test(row.unit || '') || value > 50;
     return fromF === fahrenheit ? value : fahrenheit ? value * 9 / 5 + 32 : (value - 32) * 5 / 9;
   }) })) };
+}
+
+// Keep every diagnosis available; the drawing decides how many rows to disclose.
+export function diagnosisTreatmentRows(diagnoses = [], medications = []) {
+  return diagnoses.map((diagnosis) => ({ ...diagnosis,
+    medications: medications.filter((med) => med.diagnoses.includes(diagnosis.name)),
+  })).sort((a, b) => Number(!!(b.primary || b.isPrimary)) - Number(!!(a.primary || a.isPrimary))
+    || Number(!!b.medications.length) - Number(!!a.medications.length)
+    || String(b.lastDate || b.firstDate || '').localeCompare(String(a.lastDate || a.firstDate || '')));
+}
+
+export function otherMedicationLanes(medications = []) {
+  return medications.filter((med) => !med.diagnoses.length && med.segments.some((segment) => segment.active || segment.note || ['HOLD', 'HELD'].includes(segment.status)));
+}
+
+// Greedy interval packing: reuse a free track, or the soonest-ending track when
+// more than three intervals coincide. No source segment is discarded.
+export function stackTreatmentSegments(medications = [], range, maximum = 3) {
+  const ends = Array.from({ length: Math.max(1, maximum) }, () => -Infinity);
+  return medications.flatMap((med) => med.segments.map((segment) => ({ med, segment })))
+    .filter(({ segment }) => Number.isFinite(segment.start) && Number.isFinite(segment.end)
+      && (!range || segment.end >= range.start && segment.start <= range.end))
+    .sort((a, b) => a.segment.start - b.segment.start || b.segment.end - a.segment.end)
+    .map((entry) => {
+      let track = ends.findIndex((end) => end < entry.segment.start);
+      const crowded = track < 0;
+      if (crowded) track = ends.indexOf(Math.min(...ends));
+      ends[track] = Math.max(ends[track], entry.segment.end);
+      return { ...entry, track, crowded };
+    });
+}
+
+export function readingsInspectorGroups(groups = { charts: [], other: [] }) {
+  return [...groups.charts.map((group) => ({ ...group, label: group.key })),
+    ...(groups.other.length ? [{ key: 'other', label: 'Other measurements', rows: groups.other.flatMap((group) => group.rows) }] : [])];
+}
+
+// Shared geometry keeps row sizes and the SVG's measured height testable.
+export function timelineLayout(diagnosisCount, vitalCount, { more = false, otherCount = 0, expandedOther = false } = {}) {
+  const episodeHeader = 22;
+  const episodeTop = episodeHeader;
+  const problemHeader = episodeTop + 22;
+  const diagnosisTop = problemHeader + 18;
+  const toggleTop = diagnosisTop + Math.max(1, diagnosisCount) * 22;
+  const otherTop = toggleTop + (more ? 18 : 0);
+  const eventHeader = otherTop + 22 + (expandedOther ? otherCount * 22 : 0);
+  const eventTop = eventHeader;
+  const vitalHeader = eventTop + 22;
+  const vitalTop = vitalHeader + 18;
+  return { episodeHeader, episodeTop, problemHeader, diagnosisTop, toggleTop, otherTop, eventHeader, eventTop, vitalHeader, vitalTop, height: vitalTop + vitalCount * 56 + 18 };
+}
+
+
+export function medicationReadingsAt(medications = [], time) {
+  return medications.map((med) => ({ ...med, atTime: med.segments.filter((segment) => time >= segment.start
+    && time <= segment.end + (segment.start === segment.end ? DAY : 0)) }))
+    .filter((med) => med.atTime.length).map((med) => ({ ...med,
+      statuses: [...new Set(med.atTime.map((segment) => `${statusLabel(segment.status)}${segment.note ? ' · Note only' : ''}`))],
+    }));
 }

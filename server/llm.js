@@ -14,11 +14,13 @@ export class LlmError extends Error {
 
 export function configuredGeminiModels() {
   return [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-    ...(process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.5-flash,gemini-3.1-flash-lite').split(',')]
+    ...(process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.1-flash-lite,gemini-3.6-flash').split(',')]
     .map((model) => model.trim()).filter(Boolean))];
 }
 
 // "model=rpm/tpm/rpd,model2=..." — copy the numbers from the project's AI Studio rate-limit page.
+// Free-tier limits read off AI Studio on 2026-12-20 (rpm/tpm/rpd); override with GEMINI_LIMITS.
+export const DEFAULT_LIMITS = 'gemini-3.5-flash-lite=15/250000/500,gemini-3.1-flash-lite=15/250000/500,gemini-3.6-flash=5/250000/20,gemini-3.5-flash=5/250000/20';
 export function parseLimits(text = '') {
   const limits = new Map();
   for (const part of String(text).split(',')) {
@@ -215,5 +217,5 @@ export function createLlmFromEnv() {
   if (!process.env.GEMINI_API_KEY) return null;
   return createLlm({ apiKey: process.env.GEMINI_API_KEY, models: configuredGeminiModels(),
     minIntervalMs: Number(process.env.GEMINI_MIN_INTERVAL_MS ?? 4500),
-    timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS ?? 180000), limits: parseLimits(process.env.GEMINI_LIMITS) });
+    timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS ?? 60000), limits: parseLimits(process.env.GEMINI_LIMITS ?? DEFAULT_LIMITS) });
 }

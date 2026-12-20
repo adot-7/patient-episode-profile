@@ -1,3 +1,4 @@
+import { uiText } from './format.js';
 import React, { useState } from 'react';
 import { findingIssue, groupFindings } from './data.js';
 import { SourceChips } from './Evidence.jsx';
@@ -12,11 +13,11 @@ export default function Findings({ findings = [], factsById, onSource, ready, lo
         <div className="finding-heading"><h3>{group.title}</h3><span className={`severity-label ${group.severity}`}>{group.severity === 'high' ? 'Priority review' : 'Review'}</span></div>
         <ul className="finding-issues">{group.issues.map((issue) => <li key={issue.id}>
           <div className="finding-issue"><span>{findingIssue(issue)}</span><SourceChips ids={issue.chipIds} factsById={factsById} onSource={onSource} /></div>
-          {issue.detail && <p className="muted">{issue.detail}</p>}
+          {issue.detail && <p className="muted">{uiText(issue.detail)}</p>}
         </li>)}</ul>
       </article>)}
       {!!info.length && <div className="info-findings"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span aria-hidden="true">{expanded ? '−' : '+'}</span>{orderCount} orders not yet released (medications, labs, imaging)<span className="muted">{expanded ? 'Hide' : 'View'}</span></button>
-        {expanded && <div>{info.map((finding) => <p className="muted" key={finding.id}>{finding.detail}</p>)}<SourceChips ids={[...new Set(info.flatMap((finding) => finding.factIds || []))]} factsById={factsById} onSource={onSource} /></div>}
+        {expanded && <div>{info.map((finding) => <p className="muted" key={finding.id}>{uiText(finding.detail)}</p>)}<SourceChips ids={[...new Set(info.flatMap((finding) => finding.factIds || []))]} factsById={factsById} onSource={onSource} /></div>}
       </div>}
     </>}
   </section>;

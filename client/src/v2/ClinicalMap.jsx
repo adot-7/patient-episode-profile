@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { allergyExposure, citedBadges, dateSpan, diagnosisRows } from './clinicalMap.js';
-import { clinicalName, formatDate } from './format.js';
+import { uiText, clinicalName, formatDate } from './format.js';
 import { findingIssue } from './data.js';
 import { SourceChips } from './Evidence.jsx';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 import Status from './Status.jsx';
 
 function Badges({ row, findings, risks }) {
-  return <div className="clinical-badges">{citedBadges(row, findings, risks).map((item, index) => <span key={item.id || index} className={`badge ${item.severity === 'high' ? 'danger-tag' : 'attention-tag'}`} title={item.detail || item.reasoning}>{item.kind ? findingIssue(item) : item.title}</span>)}</div>;
+  return <div className="clinical-badges">{citedBadges(row, findings, risks).map((item, index) => <span key={item.id || index} className={`badge ${item.severity === 'high' ? 'danger-tag' : 'attention-tag'}`} title={uiText(item.detail || item.reasoning)}>{item.kind ? findingIssue(item) : item.title}</span>)}</div>;
 }
 
 export function DiagnosisMap({ rows, episodeId, episodes = [], findings = [], risks = [], factsById, onSource }) {

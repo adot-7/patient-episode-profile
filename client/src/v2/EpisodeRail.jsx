@@ -10,7 +10,7 @@ export default function EpisodeRail({ episodes = [], record, selected, onSelect,
     {loading ? <p className="muted">Loading episodes…</p> : error && !episodes.length ? <p className="muted">Episodes unavailable.</p> : !episodes.length && <p className="muted">No episodes returned.</p>}
     {ordered.map((episode) => <div className={`episode-item ${selected === episode.id ? 'selected' : ''}`} key={episode.id}>
       <button type="button" className="episode-select" onClick={() => onSelect(episode.id)} aria-current={selected === episode.id ? 'page' : undefined}>
-        <span className="episode-top"><strong>Episode {episode.number}</strong><span className="badge neutral">{episode.visitType === 'inpatient' ? 'IP' : 'OP'}</span></span>
+        <span className="episode-top"><strong>Episode {episode.number}</strong><span className="badge neutral">{episode.visitType === 'inpatient' ? 'Inpatient' : 'Outpatient'}</span></span>
         <span>{formatDate(episode.startDate)}</span><span className="episode-place">{clinicalName(episode.location) || 'Location not recorded'}</span>
         {episode.isCurrent && <span className="current-marker">Current</span>}
       </button>

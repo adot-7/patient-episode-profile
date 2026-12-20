@@ -25,7 +25,7 @@ test('fact labels distinguish medication details and note actions from order sta
   assert.equal(factLabel({ ...note, status: 'HELD' }), 'Paracetamol 1000mg · held');
   assert.equal(factLabel({ ...note, detail: '500mg' }), 'Paracetamol 500mg · given');
   assert.equal(factLabel({ ...note, status: 'ACTIVE', source: { type: 'endpoint' } }), 'Paracetamol 1000mg · ACTIVE');
-  assert.equal(factLabel({ ...note, status: 'UNRELEASED', source: { type: 'endpoint' } }), 'Paracetamol 1000mg · not released');
+  assert.equal(factLabel({ ...note, status: 'UNRELEASED', source: { type: 'endpoint' } }), 'Paracetamol 1000mg · Not released');
   assert.equal(factLabel({ kind: 'medication', name: 'PARACETAMOL', sig: '500mg PO', status: 'given', origin: 'note' }), 'Paracetamol 500mg PO · given');
   assert.equal(factLabel({ ...note, status: '', detail: '' }), 'Paracetamol');
 });
@@ -109,4 +109,23 @@ test('dates use clear chart-local day month year formatting', () => {
   for (const value of ['', null, 'not a date', '2026-02-29', '2026-13-01', '2026-12-32']) assert.equal(formatDate(value), 'Date not recorded');
   assert.equal(formatDateTime('2026-12-07T25:00:00'), 'Date not recorded');
   assert.equal(withoutCodes('Typhoid meningitis (A01.01)'), 'Typhoid meningitis');
+});
+
+test('AI IDs are readable names in footers, usage and cooldowns', async () => {
+  const { prettifyModelId, statusLabel, uiText } = await import('../client/src/v2/format.js');
+  assert.equal(prettifyModelId('gemini-3.5-flash-lite'), 'Gemini 3.5 Flash Lite');
+  assert.equal(prettifyModelId('models/gemini-2.5-flash'), 'Gemini 2.5 Flash');
+  assert.equal(prettifyModelId('Gemini 3.5 Flash Lite'), 'Gemini 3.5 Flash Lite');
+  assert.equal(prettifyModelId(), 'Not available');
+  assert.equal(statusLabel('PENDING', 'note'), 'Not released');
+  assert.equal(uiText('model knowledge; chart evidence; outpatient visit'), 'AI drug knowledge; record evidence; outpatient Episode');
+});
+
+test('presentation orders newest first, retains same-day order and puts undated entries last without mutating', async () => {
+  const { presentationRows } = await import('../client/src/v2/format.js');
+  const rows = [{ id: 'undated' }, { id: 'old', date: '2025-01-01' }, { id: 'new', dateTime: '2026-01-01T10:00' }, { id: 'same', startDate: '2026-01-01T10:00' }, { id: 'bad', date: 'invalid' }];
+  const before = structuredClone(rows);
+  assert.deepEqual(presentationRows(rows).map((row) => row.id), ['new', 'same', 'old', 'undated', 'bad']);
+  assert.deepEqual(rows, before);
+  assert.deepEqual(presentationRows(), []);
 });

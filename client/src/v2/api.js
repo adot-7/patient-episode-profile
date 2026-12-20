@@ -31,7 +31,7 @@ function pause(signal) {
 export async function summaryResult(response, signal, onProgress) {
   if (response.status !== 202) return response.data;
   const jobId = response.data.jobId;
-  if (!jobId) throw new Error('The summary service did not return a job reference.');
+  if (!jobId) throw new Error('The summary service did not return a job ID.');
   while (true) {
     const { data: job } = await request(`/summary-jobs/${encodeURIComponent(jobId)}`, { signal });
     onProgress?.(job.progress);

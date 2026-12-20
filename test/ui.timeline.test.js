@@ -102,20 +102,20 @@ test('mixed temperature units use the latest reading unit for a consistent trend
   assert.equal(outsideTypical(group.key, plot.unit, plot.points[1].values[0]), true);
 });
 
-test('diagnosis rows order primary, then treatments or note mentions, then recent date, and filter before the 12-row timeline cap', () => {
+test('diagnosis rows order primary, then treatments or note mentions, then recent date, and retain all timeline diagnoses for disclosure', () => {
   const rows = [{ id: 'recent', lastDate: '2026-12-20', episodeIds: ['e1'] }, { id: 'notes', lastDate: '2026-12-01', noteFactIds: ['n1'], episodeIds: ['e1'] }, { id: 'treatment', treatments: [{ medKey: 'm' }], lastDate: '2026-12-10', episodeIds: ['e2'] }, { id: 'primary', primary: true, lastDate: '2026-01-01', episodeIds: ['e1'] }];
   const before = structuredClone(rows);
   assert.deepEqual(diagnosisRows(rows).map((row) => row.id), ['primary', 'treatment', 'notes', 'recent']);
   assert.deepEqual(diagnosisRows(rows, 'e1').map((row) => row.id), ['primary', 'notes', 'recent']);
-  assert.equal(timelineDiagnoses({ diagnoses: Array.from({ length: 20 }, (_, index) => ({ id: index, episodeIds: ['e'] })) }, [], 'e').length, 12);
+  assert.equal(timelineDiagnoses({ diagnoses: Array.from({ length: 20 }, (_, index) => ({ id: index, episodeIds: ['e'] })) }, [], 'e').length, 20);
   assert.deepEqual(timelineDiagnoses(undefined, [{ id: 'fallback', isPrimary: true, date: '2026-12-01', episodeIds: ['e'] }], 'e')[0].factIds, ['fallback']);
   assert.deepEqual(rows, before);
 });
 
 test('allergy exposure wording distinguishes ingredient matches from model cross-reactivity and includes status and dates', () => {
   assert.equal(allergyExposure({ relation: 'same-drug', firstDate: '2026-12-07', lastDate: '2026-12-07', statuses: ['given'] }), 'Same drug — given/ordered 7 Dec 2026 · given');
-  assert.match(allergyExposure({ relation: 'same-drug', firstDate: '2026-01-01', lastDate: '2026-01-03', statuses: ['UNRELEASED'] }), /1 Jan 2026–3 Jan 2026 · not released/);
-  assert.equal(allergyExposure({ relation: 'cross-reactive', drugClass: 'Carbapenem antibiotic' }), 'Carbapenem antibiotic — possible cross-reactivity · model knowledge');
+  assert.match(allergyExposure({ relation: 'same-drug', firstDate: '2026-01-01', lastDate: '2026-01-03', statuses: ['UNRELEASED'] }), /1 Jan 2026–3 Jan 2026 · Not released/);
+  assert.equal(allergyExposure({ relation: 'cross-reactive', drugClass: 'Carbapenem antibiotic' }), 'Carbapenem antibiotic — possible cross-reactivity · AI drug knowledge');
   assert.equal(findingIssue({ kind: 'allergy-cross-reactivity' }), 'Related drug given or ordered — possible cross-reactivity');
   assert.match(allergyExposure({}), /Date not recorded · status not recorded/);
 });
@@ -129,10 +129,11 @@ test('usage formatting tolerates optional fields, compacts tokens and shows dail
   assert.equal(compactNumber(4200), '4.2k'); assert.equal(compactNumber(2000000), '2m'); assert.equal(compactNumber(), '0');
   assert.equal(profileUsage({ calls: 5, inputTokens: 4200, outputTokens: 850 }), '5 AI calls · 4.2k input / 850 output tokens');
   assert.equal(profileUsage(), '');
-  assert.equal(profileUsage({}), '0 AI calls · 0 input / 0 output tokens');
+  assert.equal(profileUsage({}), 'Reused cached AI results (no new AI calls)');
+  assert.equal(profileUsage({ calls: 1, inputTokens: 10, outputTokens: 5 }), '1 AI call · 10 input / 5 output tokens');
   const usage = { models: [{ model: 'lite', today: { requests: 42 }, limits: { rpd: 1000 } }, { model: 'flash', today: { requests: 3 }, limits: null }] };
-  assert.equal(dailyUsage(usage, 'lite'), 'Today: 42 requests on lite of 1000');
-  assert.equal(dailyUsage(usage, 'flash'), 'Today: 3 requests on flash');
+  assert.equal(dailyUsage(usage, 'lite'), 'Today: Lite 42/1000, Flash 3 requests');
+  assert.equal(dailyUsage({ models: [{ model: 'lite', today: { requests: 0 } }, { model: 'flash', today: { requests: 0 } }] }, 'flash'), 'Today: Flash 0 requests');
   assert.equal(dailyUsage({}), '');
   assert.equal(cooldownSeconds('2026-12-20T12:00:04Z', time('2026-12-20T12:00:00.5Z')), 4);
   assert.equal(cooldownSeconds('invalid', 0), 0);
@@ -177,4 +178,94 @@ test('long records default to the latest admission onward; latest vital status r
   assert.equal(latestStatus('temperature', 'F', 78), 'outside');
   assert.equal(latestStatus('pulse', '/min', 72), 'inside');
   assert.equal(latestStatus('weight', 'kg', 45.6), null);
+});
+
+test('diagnosis treatment rows rank primary, linked treatments, then date and retain shared medicines', async () => {
+  const { diagnosisTreatmentRows } = await import('../client/src/v2/timeline.js');
+  const diagnoses = [
+    { id: 'recent', name: 'Recent', lastDate: '2026-12-20' },
+    { id: 'old', name: 'Old', firstDate: '2020-01-01' },
+    { id: 'treated', name: 'Treated', lastDate: '2025-01-01' },
+    { id: 'primary', name: 'Primary', primary: true, lastDate: '2020-01-01' },
+  ];
+  const medicine = { key: 'm', diagnoses: ['Treated', 'Primary'], segments: [] };
+  const before = structuredClone(diagnoses);
+  const rows = diagnosisTreatmentRows(diagnoses, [medicine]);
+  assert.deepEqual(rows.map((row) => row.id), ['primary', 'treated', 'recent', 'old']);
+  assert.equal(rows[0].medications[0], medicine);
+  assert.equal(rows[1].medications[0], medicine);
+  assert.deepEqual(rows[2].medications, []);
+  assert.deepEqual(diagnoses, before);
+  assert.deepEqual(diagnosisTreatmentRows(), []);
+});
+
+test('treatment stacking reuses non-overlapping sub-tracks, caps at three, clips the range and retains every source', async () => {
+  const { stackTreatmentSegments } = await import('../client/src/v2/timeline.js');
+  const medication = { key: 'm', segments: [
+    { id: 'first', start: 1, end: 5 }, { id: 'second', start: 2, end: 7 },
+    { id: 'third', start: 3, end: 6 }, { id: 'fourth', start: 4, end: 8 },
+    { id: 'reused', start: 9, end: 12 }, { id: 'single', start: 13, end: 13 },
+    { id: 'out', start: 20, end: 22 }, { id: 'undated', start: NaN, end: NaN },
+  ] };
+  const rows = stackTreatmentSegments([medication], { start: 0, end: 14 });
+  assert.deepEqual(rows.map(({ segment, track }) => [segment.id, track]), [['first', 0], ['second', 1], ['third', 2], ['fourth', 0], ['reused', 0], ['single', 0]]);
+  assert.equal(rows[3].crowded, true);
+  assert.equal(rows[4].crowded, false);
+  assert.ok(rows.every((row) => row.med === medication && medication.segments.includes(row.segment)));
+  assert.equal(stackTreatmentSegments([medication], undefined, 1).every((row) => row.track === 0), true);
+  assert.deepEqual(stackTreatmentSegments(), []);
+});
+
+test('other medicines include only unlinked active, held and note-derived medicines', async () => {
+  const { otherMedicationLanes } = await import('../client/src/v2/timeline.js');
+  const medicines = [
+    { key: 'active', diagnoses: [], segments: [{ active: true }] },
+    { key: 'held', diagnoses: [], segments: [{ status: 'HELD' }] },
+    { key: 'hold', diagnoses: [], segments: [{ status: 'HOLD' }] },
+    { key: 'note', diagnoses: [], segments: [{ note: true, status: 'given' }] },
+    { key: 'linked', diagnoses: ['Problem'], segments: [{ active: true }] },
+    { key: 'expired', diagnoses: [], segments: [{ status: 'EXPIRED' }] },
+  ];
+  assert.deepEqual(otherMedicationLanes(medicines).map((med) => med.key), ['active', 'held', 'hold', 'note']);
+  assert.deepEqual(otherMedicationLanes(), []);
+});
+
+test('one readings inspector groups all original readings once, preserving core order and combining other measurements', async () => {
+  const { readingsInspectorGroups } = await import('../client/src/v2/timeline.js');
+  const { groupVitals } = await import('../client/src/v2/vitalSampling.js');
+  const profile = fixture('123456');
+  const options = readingsInspectorGroups(groupVitals(profile.record.vitals));
+  assert.equal(options[0].key, 'blood pressure');
+  assert.equal(options.at(-1).key, 'other');
+  assert.equal(options.at(-1).label, 'Other measurements');
+  assert.equal(options.at(-1).rows.length, 3);
+  assert.equal(options.flatMap((option) => option.rows).length, profile.record.vitals.length);
+  assert.equal(new Set(options.flatMap((option) => option.rows.map((row) => row.id))).size, profile.record.vitals.length);
+  assert.deepEqual(readingsInspectorGroups(), []);
+});
+
+test('compact layout reserves space for expanded diagnosis and other medicine rows', async () => {
+  const { timelineLayout } = await import('../client/src/v2/timeline.js');
+  const collapsed = timelineLayout(8, 8, { more: true, otherCount: 14 });
+  assert.equal(collapsed.height, 784);
+  const expanded = timelineLayout(28, 8, { more: true, otherCount: 14, expandedOther: true });
+  assert.equal(expanded.height - collapsed.height, (20 + 14) * 22);
+  assert.equal(expanded.eventTop - collapsed.eventTop, (20 + 14) * 22);
+  assert.equal(expanded.vitalTop - collapsed.vitalTop, (20 + 14) * 22);
+});
+
+test('crosshair includes held and not released medicines, linked diagnoses and single note actions at the cursor', async () => {
+  const { medicationReadingsAt } = await import('../client/src/v2/timeline.js');
+  const meds = [
+    { key: 'a', name: 'Held', diagnoses: ['Problem'], segments: [{ start: 0, end: DAY, status: 'HOLD' }] },
+    { key: 'b', name: 'Order', diagnoses: [], segments: [{ start: 0, end: DAY, status: 'PENDING' }] },
+    { key: 'c', name: 'Note medicine', diagnoses: [], segments: [{ start: 0, end: 0, status: 'given', note: true }] },
+    { key: 'd', name: 'Future', diagnoses: [], segments: [{ start: 2 * DAY, end: 3 * DAY, status: 'ACTIVE' }] },
+  ];
+  const result = medicationReadingsAt(meds, DAY / 2);
+  assert.deepEqual(result.map((med) => med.key), ['a', 'b', 'c']);
+  assert.deepEqual(result[0].diagnoses, ['Problem']);
+  assert.deepEqual(result[1].statuses, ['Not released']);
+  assert.deepEqual(result[2].statuses, ['given · Note only']);
+  assert.deepEqual(medicationReadingsAt(meds, DAY + 1), []);
 });

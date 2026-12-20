@@ -13,7 +13,7 @@ export function dateSpan(first, last) {
 
 export function allergyExposure(exposure) {
   return exposure.relation === 'cross-reactive'
-    ? `${exposure.drugClass || exposure.name || 'Related drug'} — possible cross-reactivity · model knowledge`
+    ? `${exposure.drugClass || exposure.name || 'Related drug'} — possible cross-reactivity · AI drug knowledge`
     : `Same drug — given/ordered ${dateSpan(exposure.firstDate, exposure.lastDate)} · ${(exposure.statuses || []).map((status) => statusLabel(status)).join(', ') || 'status not recorded'}`;
 }
 

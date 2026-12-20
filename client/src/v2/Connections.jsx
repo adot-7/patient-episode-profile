@@ -1,3 +1,4 @@
+import { uiText } from './format.js';
 import React, { useState } from 'react';
 import { FactChip } from './Evidence.jsx';
 import { connectionRelation, uniqueConnections } from './data.js';
@@ -11,7 +12,7 @@ export default function Connections({ links: allLinks = [], factsById, onSource,
   return <section id="connections" className="card" aria-labelledby="connections-heading"><div className="card-heading"><h2 id="connections-heading">Connections</h2>{ready && <span className="muted">{links.length} {links.length === 1 ? "connection" : "connections"}</span>}</div>
     {!links.length ? <p className="empty-state">{!ready ? error ? 'Connections unavailable. Review record sources directly.' : loading ? 'Checking connections between record facts…' : 'Connections have not been prepared.' : 'No supported connections were returned.'}</p> : <div className="connections-list">{links.slice(current * 25, current * 25 + 25).map((link, index) => <article className="connection" key={`${link.from}-${link.to}-${index}`}>
       <div className="connection-facts"><FactChip fact={factsById.get(link.from)} onSource={onSource} /><span className="relation">— {connectionRelation(link.relation)} →</span><FactChip fact={factsById.get(link.to)} onSource={onSource} /></div>
-      <p>{link.rationale}</p><span className={`basis ${link.basis}`}>{bases[link.basis] || 'Basis not supplied'}</span>
+      <p>{uiText(link.rationale)}</p><span className={`basis ${link.basis}`}>{bases[link.basis] || 'Basis not supplied'}</span>
     </article>)}</div>}
     {links.length > 25 && <div className="pagination"><button type="button" disabled={!current} onClick={() => setPage(current - 1)}>Previous connections</button><span>Page {current + 1} of {Math.ceil(links.length / 25)}</span><button type="button" disabled={(current + 1) * 25 >= links.length} onClick={() => setPage(current + 1)}>Next connections</button></div>}
   </section>;

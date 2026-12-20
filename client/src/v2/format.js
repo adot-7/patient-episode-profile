@@ -55,9 +55,9 @@ export function statusLabel(status, origin) {
   if (!status) return '';
   if (/^\d+$/.test(String(status))) return 'Not specified';
   const upper = String(status).toUpperCase();
+  if (['UNRELEASED', 'PENDING'].includes(upper)) return 'Not released';
   if (origin === 'note') return String(status).toLowerCase().replaceAll('_', ' ');
-  return ['UNRELEASED', 'PENDING'].includes(upper) ? 'not released'
-    : upper === 'ACTIVE' ? 'ACTIVE' : String(status).toLowerCase().replaceAll('_', ' ');
+  return upper === 'ACTIVE' ? 'ACTIVE' : String(status).toLowerCase().replaceAll('_', ' ');
 }
 
 export function factLabel(fact = {}) {
@@ -134,4 +134,27 @@ export function sourceName(endpoint = '') {
 export function episodeText(ids = [], episodes = []) {
   const numbers = ids.map((id) => episodes.find((episode) => episode.id === id)?.number).filter((n) => n != null);
   return numbers.length ? `Episode ${numbers.join(', ')}` : 'Patient level / unassigned';
+}
+
+export function prettifyModelId(value = '') {
+  if (!value) return 'Not available';
+  return String(value).replace(/^models\//i, '').split(/[-\s]+/)
+    .map((part) => /^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join(' ');
+}
+
+export function presentationRows(rows = []) {
+  return [...rows].sort((a, b) => dateValue(b) - dateValue(a) || 0);
+}
+
+export const TERMS = Object.freeze({
+  slowResponse: 'Gemini is responding slowly. If it does not answer within 60 s the server switches to a backup Gemini model.',
+});
+
+// Normalize AI-authored explanations at the display boundary. Exact EHR source
+// text in the drawer remains verbatim.
+export function uiText(value = '') {
+  return String(value || '').replace(/\bmodel knowledge\b/gi, 'AI drug knowledge')
+    .replace(/\bmodel\b/gi, 'AI').replace(/\bchart\b/gi, 'record')
+    .replace(/\bvisits?\b/gi, (word) => /s$/i.test(word) ? 'Episodes' : 'Episode')
+    .replace(/\bhandover\b/gi, 'clinical course').replace(/\bpending\b/gi, 'Not released');
 }
