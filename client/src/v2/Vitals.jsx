@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { envelopeSample } from '../chartData.js';
+import { envelopeSample } from './vitalSampling.js';
 import { clinicalName, episodeText, formatDate, formatDateTime } from './format.js';
 import Pagination from './Pagination.jsx';
 

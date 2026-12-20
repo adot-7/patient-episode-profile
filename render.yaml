@@ -3,40 +3,20 @@ services:
     name: patient-episode-profile
     runtime: docker
     plan: free
-    branch: main
+    branch: profile-v2
     dockerfilePath: ./Dockerfile
     dockerContext: .
     autoDeploy: true
     healthCheckPath: /api/health
     envVars:
-      - key: AI_PROVIDER
-        value: gemini
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: GEMINI_FALLBACK_MODELS
         value: gemini-3.5-flash,gemini-3.1-flash-lite
       - key: GEMINI_API_KEY
         sync: false
-      - key: GEMINI_LOCAL_FALLBACK
-        value: "false"
-      - key: GEMINI_FACTS_FALLBACK
-        value: "true"
-      - key: AI_CACHE_MS
-        value: "300000"
-      - key: AI_EXTRACTION_CACHE_MS
-        value: "1800000"
-      - key: NOTE_SYNTHESIS_CHARS
-        value: "600000"
-      - key: NOTE_BATCH_CHARS
-        value: "500000"
       - key: GEMINI_MIN_INTERVAL_MS
         value: "4500"
-      - key: GEMINI_TPM
-        value: "250000"
-      - key: GEMINI_MAX_503_RETRIES
-        value: "2"
-      - key: NOTE_DETAIL_CONCURRENCY
-        value: "8"
       - key: GEMINI_TIMEOUT_MS
         value: "180000"
       - key: SANSYS_BASE_URL

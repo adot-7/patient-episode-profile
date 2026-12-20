@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         [apiPath]: {
-          target: env.PROFILE_API_URL || `http://localhost:${apiPort}`,
+          target: `http://localhost:${apiPort}`,
           changeOrigin: true,
         },
       },

@@ -12,12 +12,13 @@ export class LlmError extends Error {
   }
 }
 
-function envModels() {
-  return [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-    ...(process.env.GEMINI_FALLBACK_MODELS || '').split(',')];
+export function configuredGeminiModels() {
+  return [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    ...(process.env.GEMINI_FALLBACK_MODELS || '').split(',')]
+    .map((model) => model.trim()).filter(Boolean))];
 }
 
-export function createLlm({ apiKey, models = envModels(), minIntervalMs = 4500,
+export function createLlm({ apiKey, models = configuredGeminiModels(), minIntervalMs = 4500,
   timeoutMs = 180000, fetchImpl = globalThis.fetch } = {}) {
   const modelList = [...new Set(models.map((model) => model.trim()).filter(Boolean))];
   const redact = (value) => {
@@ -123,7 +124,7 @@ export function createLlm({ apiKey, models = envModels(), minIntervalMs = 4500,
 
 export function createLlmFromEnv() {
   if (!process.env.GEMINI_API_KEY) return null;
-  return createLlm({ apiKey: process.env.GEMINI_API_KEY, models: envModels(),
+  return createLlm({ apiKey: process.env.GEMINI_API_KEY, models: configuredGeminiModels(),
     minIntervalMs: Number(process.env.GEMINI_MIN_INTERVAL_MS ?? 4500),
     timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS ?? 180000) });
 }
