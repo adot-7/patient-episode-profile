@@ -140,6 +140,22 @@ Tests: 139 passing. Commit: `46d06ff`.
 
 Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests: 154 passing. Commit: `1af3278`.
 
+## Round 6: Ready for EHR integration (2026-12-23)
+
+- **Embeddable component:** `<PatientProfile dfn episodeId apiBaseUrl />`
+  (`client/src/v2/PatientProfile.jsx`). It has no header or patient search (the EHR
+  passes the patient), its API address is configurable for the EHR's proxy, and auth
+  headers are optional.
+- **Styles scoped** under `.pep-root`, so embedding cannot restyle the rest of the EHR.
+- **Integration guide** for the EHR team: `docs/ehr-integration.md` (architecture, files
+  to copy, proxy setup, API reference with the job flow, configuration, privacy, checklist).
+- **Sansys address** switched to `https://ctehr.sansysinformatics.in/api`. Same API and
+  same speed (a full PAT123456 record takes about 36 s on either address).
+- **Lab results found:** `GET /lab/results-list/:dfn` lists reports, and
+  `GET /lab/report-view/:dfn/:accession` returns each test's value, unit and reference
+  range. PAT123456 has a blood count with Hb 10.8 (13–17), low MCV/MCH and high RDW.
+  Not used by the app yet.
+
 ---
 
 ## Vocabulary
@@ -159,7 +175,7 @@ Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests:
 
 ## Known limitations (say these up front)
 
-- The Sansys API returns no lab result values and no notes for outpatient visits.
+- Lab result values are not shown yet (the endpoints exist; see Round 6). Outpatient visits return no notes.
 - Some lab orders arrive through the medication API, so a few appear as medicines.
 - Free-tier quota is per Google project and shared with anything else using that project;
   the app only counts its own calls, and the usage counter resets when the Render instance restarts.

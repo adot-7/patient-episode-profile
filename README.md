@@ -152,7 +152,7 @@ preserves environment variables supplied by the host.
 | `GEMINI_MIN_INTERVAL_MS` | `4500` | Minimum interval between Gemini requests |
 | `GEMINI_TIMEOUT_MS` | `180000` | Timeout for each Gemini request |
 | `GEMINI_REASONING_EFFORT` | `low` | Reasoning effort sent to Gemini |
-| `SANSYS_BASE_URL` | `http://182.70.249.137:5050` | Sansys API base URL |
+| `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api` | Sansys API base URL |
 | `SANSYS_TIMEOUT_MS` | `30000` | Timeout for each Sansys request attempt |
 | `APP_BASE_PATH` | `/` | UI and API mount path; use the same value at build and runtime |
 | `PORT` | `3002` | Express port and Vite API proxy target port |
@@ -179,6 +179,10 @@ Without `async`, the POST returns the completed result directly.
 Jobs and recent profiles are held in process memory and are lost on restart.
 Health reports configuration without probing Sansys or sending patient data.
 The built UI and SPA routes are served under the same application prefix.
+
+## Embedding in the EHR
+
+The EHR integration (backend as its own process behind the EHR's proxy, frontend as `src/features/patientProfile/` rendering `<PatientProfile dfn episodeId />`) is described in [docs/ehr-integration.md](docs/ehr-integration.md).
 
 ## Deployment on Render
 

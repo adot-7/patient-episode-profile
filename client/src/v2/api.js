@@ -1,11 +1,22 @@
-const API_BASE = `${import.meta.env.BASE_URL || '/'}api`;
+const DEFAULT_BASE = `${import.meta.env?.BASE_URL || '/'}api`;
+// Embedding apps (e.g. the EHR) point this at their proxy, e.g. '/api/patient-profile',
+// and may add headers (auth) per request. See docs/ehr-integration.md.
+let config = { baseUrl: DEFAULT_BASE, getHeaders: null, credentials: 'same-origin' };
+export function configureApi({ baseUrl, getHeaders, credentials } = {}) {
+  config = {
+    baseUrl: (baseUrl || DEFAULT_BASE).replace(/\/$/, ''),
+    getHeaders: getHeaders || null,
+    credentials: credentials || 'same-origin',
+  };
+}
 
 async function request(path, { signal, body } = {}) {
   let response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: body ? 'POST' : 'GET', signal,
-      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    const extra = (await config.getHeaders?.()) || {};
+    response = await fetch(`${config.baseUrl}${path}`, {
+      method: body ? 'POST' : 'GET', signal, credentials: config.credentials,
+      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch (error) {

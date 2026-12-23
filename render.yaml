@@ -20,6 +20,6 @@ services:
       - key: GEMINI_TIMEOUT_MS
         value: "180000"
       - key: SANSYS_BASE_URL
-        value: http://182.70.249.137:5050
+        value: https://ctehr.sansysinformatics.in/api
       - key: SANSYS_TIMEOUT_MS
         value: "30000"

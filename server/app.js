@@ -23,7 +23,7 @@ export function createApp() {
 
   app.get(`${apiPath}/health`, (_req, res) => {
     const [aiModel, ...geminiFallbackModels] = configuredGeminiModels();
-    const sansysBaseUrl = new URL(process.env.SANSYS_BASE_URL || 'http://182.70.249.137:5050').host;
+    const sansysBaseUrl = new URL(process.env.SANSYS_BASE_URL || 'https://ctehr.sansysinformatics.in/api').host;
     res.json({ ok: true, service: 'patient-episode-profile',
       revision: process.env.RENDER_GIT_COMMIT || process.env.APP_REVISION || null,
       aiModel, geminiFallbackModels, sansysBaseUrl,

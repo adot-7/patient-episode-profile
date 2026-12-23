@@ -9,7 +9,7 @@ services:
     environment:
       PORT: "3002"
       APP_BASE_PATH: ${APP_BASE_PATH:-/}
-      SANSYS_BASE_URL: ${SANSYS_BASE_URL:-http://182.70.249.137:5050}
+      SANSYS_BASE_URL: ${SANSYS_BASE_URL:-https://ctehr.sansysinformatics.in/api}
       SANSYS_TIMEOUT_MS: ${SANSYS_TIMEOUT_MS:-30000}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}

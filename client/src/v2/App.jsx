@@ -30,10 +30,10 @@ export function SectionJumps({ findings = [], links = [], factsById, view, narra
   return <nav className="section-jumps" aria-label="Jump to record section">{jumps.map(([id, label, count]) => <a key={id} href={`#${id}`}>{label} <span>({count})</span></a>)}</nav>;
 }
 
-function PatientWorkspace({ dfn, onOpen }) {
+export function PatientWorkspace({ dfn, onOpen, embedded = false, initialEpisodeId = null, showBanner = true }) {
   const { record, profile, recordError, profileError, recordLoading, profileLoading, progress, updated, refresh, revision } = usePatient(dfn);
   const usage = useUsage(!!profile);
-  const [episodeId, setEpisode] = useState(null);
+  const [episodeId, setEpisode] = useState(initialEpisodeId);
   const [sourceId, setSource] = useState(null);
   const [episodeDraft, setEpisodeDraft] = useState(null);
   const openerRef = useRef(null);
@@ -54,12 +54,12 @@ function PatientWorkspace({ dfn, onOpen }) {
   const view = useMemo(() => sectionView(sections, record, episodeId), [sections, record, episodeId]);
   function selectEpisode(id) { if (id !== episodeId) setEpisodeDraft(null); setEpisode(id); mainRef.current?.focus(); }
   const hasAllergyError = Object.entries(record?.coverage?.perEndpoint || {}).some(([key, value]) => key.includes('/allergies/') && !value.ok);
-  return <>
+  return <div className="pep-root">
     <div className="app-shell" inert={sourceId ? '' : undefined}>
-      <a href="#main-content" className="skip-link">Skip to patient content</a>
-      <Header dfn={dfn} onOpen={onOpen} onRefresh={refresh} busy={profileLoading} />
+      {!embedded && <a href="#main-content" className="skip-link">Skip to patient content</a>}
+      {embedded ? <div className="embedded-toolbar"><button type="button" className="refresh-button" onClick={refresh} disabled={profileLoading}>{profileLoading ? 'Refreshing…' : 'Refresh from EHR'}</button></div> : <Header dfn={dfn} onOpen={onOpen} onRefresh={refresh} busy={profileLoading} />}
       <div className="workspace">
-        {record ? <Banner record={record} /> : <section className="patient-banner banner-placeholder" aria-label="Patient identity" aria-busy={recordLoading || profileLoading}>
+        {!showBanner ? null : record ? <Banner record={record} /> : <section className="patient-banner banner-placeholder" aria-label="Patient identity" aria-busy={recordLoading || profileLoading}>
           <h1>{recordLoading || profileLoading ? 'Loading patient record…' : 'Patient record unavailable'}</h1><p className="muted">Patient ID {dfn}</p>
         </section>}
         {record && <AllergyStrip rows={sections.allergies} assessment={record.allergies?.assessment} onSource={openSource} error={hasAllergyError} />}
@@ -83,7 +83,7 @@ function PatientWorkspace({ dfn, onOpen }) {
       </div>
     </div>
     {sourceId && <SourceDrawer fact={factsById.get(sourceId)} record={record} onClose={closeDrawer} openerRef={openerRef} />}
-  </>;
+  </div>;
 }
 
 export default function App() {
@@ -100,5 +100,5 @@ export default function App() {
     window.history.pushState({}, '', url); setDfn(next);
   }
   if (dfn) return <PatientWorkspace key={dfn} dfn={dfn} onOpen={openPatient} />;
-  return <div className="app-shell"><Header dfn="" onOpen={openPatient} busy={false} /><main className="welcome-card card"><p className="eyebrow">A clear view of the patient record</p><h1>Open a patient profile</h1><p>Enter a patient ID above to review episodes, medications, allergies and a clinical course linked to its record sources.</p><p className="muted">No patient is selected.</p></main></div>;
+  return <div className="pep-root"><div className="app-shell"><Header dfn="" onOpen={openPatient} busy={false} /><main className="welcome-card card"><p className="eyebrow">A clear view of the patient record</p><h1>Open a patient profile</h1><p>Enter a patient ID above to review episodes, medications, allergies and a clinical course linked to its record sources.</p><p className="muted">No patient is selected.</p></main></div></div>;
 }

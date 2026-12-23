@@ -21,7 +21,8 @@ const bundle = buildSync({
       export { default as Sections } from './Sections.jsx';
       export { default as Timeline } from './Timeline.jsx';
       export { DiagnosisMap, AllergyMap } from './ClinicalMap.jsx';
-      export { getUsage } from './api.js';
+      export { getUsage, configureApi } from './api.js';
+      export { default as PatientProfile } from './PatientProfile.jsx';
       export { SectionJumps } from './App.jsx';
       export { default as Progress } from './Progress.jsx';
       export { default as SourceDrawer } from './SourceDrawer.jsx';
@@ -31,12 +32,12 @@ const bundle = buildSync({
     `,
     resolveDir: fileURLToPath(new URL('../client/src/v2/', import.meta.url)), loader: 'jsx',
   },
-  bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react'],
+  bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react'], loader: { '.css': 'empty' },
   define: { 'import.meta.env.BASE_URL': '"/"' },
 });
 const compiled = { exports: {} };
 new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(createRequire(import.meta.url), compiled, compiled.exports);
-const { DraftingFeedback, ClinicalCourse, Findings, Connections, PredictiveAnalysis, EpisodeRail, Sections, Header, Timeline, DiagnosisMap, AllergyMap, getUsage, SectionJumps, Progress, SourceDrawer, Banner, AllergyStrip } = compiled.exports;
+const { PatientProfile, configureApi, DraftingFeedback, ClinicalCourse, Findings, Connections, PredictiveAnalysis, EpisodeRail, Sections, Header, Timeline, DiagnosisMap, AllergyMap, getUsage, SectionJumps, Progress, SourceDrawer, Banner, AllergyStrip } = compiled.exports;
 const fixture = (patient) => JSON.parse(fs.readFileSync(new URL(`./fixtures/ui/profile-pat${patient}.json`, import.meta.url)));
 const noop = () => {};
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
@@ -380,4 +381,31 @@ test('elapsed timer follows wall time, resets for each operation, and clears its
   assert.equal(timers.size, 1);
   cleanup();
   assert.equal(timers.size, 0);
+});
+
+test('embeddable PatientProfile drops our header and patient search, keeps refresh, and scopes styles', () => {
+  const markup = render(PatientProfile, { dfn: 'PAT200005', apiBaseUrl: '/api/patient-profile', stickyTop: 56 });
+  assert.match(markup, /class="pep-embedded"/);
+  assert.match(markup, /--pep-sticky-top:56px/);
+  assert.match(markup, /class="pep-root"/);
+  assert.match(markup, /class="refresh-button"[^>]*>(Refreshing…|Refresh from EHR)</);
+  assert.doesNotMatch(markup, /patient-search|Patient ID<\/label>|Skip to patient content/);
+  assert.doesNotMatch(markup, /patient-banner/);
+  assert.match(render(PatientProfile, { dfn: 'PAT200005', showBanner: true }), /patient-banner/);
+  assert.match(render(PatientProfile, { dfn: '' }), /No patient selected/);
+});
+
+test('configureApi points requests at the embedding app proxy with its headers', async () => {
+  const original = globalThis.fetch; const calls = [];
+  globalThis.fetch = async (url, options) => { calls.push({ url, options }); return { ok: true, status: 200, json: async () => ({ resetsAt: null, models: [] }) }; };
+  try {
+    configureApi({ baseUrl: '/api/patient-profile/', getHeaders: async () => ({ Authorization: 'Bearer t' }), credentials: 'include' });
+    await getUsage();
+    assert.equal(calls[0].url, '/api/patient-profile/usage');
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer t');
+    assert.equal(calls[0].options.credentials, 'include');
+    configureApi();
+    await getUsage();
+    assert.equal(calls[1].url, '/api/usage');
+  } finally { globalThis.fetch = original; configureApi(); }
 });

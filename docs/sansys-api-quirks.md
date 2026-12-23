@@ -1,6 +1,6 @@
 # Sansys test EHR read API - quirks reference
 
-Base: http://182.70.249.137:5050 (no auth). Test patients: PAT200005, PAT200004, PAT123456.
+Base: set by `SANSYS_BASE_URL` (default https://ctehr.sansysinformatics.in/api). Test patients: PAT200005, PAT200004, PAT123456.
 Tags: VERIFIED-LIVE (probed 2026-12-20 by me or present in raw dumps), FROM-DOCS (/home/adot/projects/testing/sansys docs), UNVERIFIED.
 Only GET and POST-list calls were made. Probe helpers: scratchpad/bin/g.sh, po.sh, pg.py.
 

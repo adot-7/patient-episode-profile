@@ -38,7 +38,7 @@ async function fetchJson(method, url, body) {
 }
 
 export async function request(method, path, body, { fresh = false } = {}) {
-  const base = (process.env.SANSYS_BASE_URL || 'http://182.70.249.137:5050').replace(/\/$/, '');
+  const base = (process.env.SANSYS_BASE_URL || 'https://ctehr.sansysinformatics.in/api').replace(/\/$/, '');
   const url = `${base}${path}`;
   method = method.toUpperCase();
   const key = JSON.stringify([method, url, body]);

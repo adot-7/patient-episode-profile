@@ -5,6 +5,8 @@ import { request, clearSansysClientCaches } from '../server/sansysClient.js';
 import { fetchPatientRecord, parseSansysDate, assignEpisodeIds, flattenNoteContent } from '../server/patientRecord.js';
 import { createApp } from '../server/app.js';
 
+// Fake Sansys host without a path prefix, so routes match the endpoint paths directly.
+process.env.SANSYS_BASE_URL = 'http://sansys.test';
 const originalFetch = globalThis.fetch;
 let calls;
 const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => structuredClone(data) });
