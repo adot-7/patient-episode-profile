@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createApp } from '../server/app.js';
+import express from 'express';
+import { createApp, createProfileRouter } from '../server/app.js';
 import { createLlmFromEnv } from '../server/llm.js';
 
 function withEnvironment(values, run) {
@@ -19,9 +20,19 @@ function withEnvironment(values, run) {
   }
 }
 
-function health(app, path = '/api/health') {
+// Finds the /health route in the app or in a router mounted inside it, and calls it directly.
+function findRoute(stack, path) {
+  for (const layer of stack) {
+    if (layer.route?.path === path) return layer.route;
+    const nested = layer.handle?.stack && findRoute(layer.handle.stack, path);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function health(app, path = '/health') {
   let result;
-  app._router.stack.find((layer) => layer.route?.path === path).route.stack[0]
+  findRoute(app._router?.stack || app.stack, path).stack[0]
     .handle({}, { json: (value) => { result = value; } });
   return result;
 }
@@ -64,19 +75,39 @@ test('only the v2 API routes and SPA routes are registered at root or a normaliz
     withEnvironment({ APP_BASE_PATH: configured }, () => {
       const app = createApp();
       const routes = app._router.stack.filter((layer) => layer.route).map((layer) => layer.route);
-      const apiRoutes = routes.filter((route) => route.path.startsWith(`${prefix}/api/`));
+      // The API is one mounted router; its routes are relative to the mount point.
+      const apiLayers = app._router.stack.filter((layer) => layer.handle?.stack?.some((inner) => inner.route));
+      assert.equal(apiLayers.length, 1);
+      assert.ok(apiLayers[0].regexp.test(`${prefix}/api/health`));
+      assert.ok(!apiLayers[0].regexp.test(`${prefix}/apix/health`));
+      const apiRoutes = apiLayers[0].handle.stack.filter((layer) => layer.route).map((layer) => layer.route);
       assert.deepEqual(apiRoutes.map((route) => [Object.keys(route.methods), route.path]), [
-        [['get'], `${prefix}/api/health`],
-        [['get'], `${prefix}/api/usage`],
-        [['get'], `${prefix}/api/patients/:dfn/record`],
-        [['post'], `${prefix}/api/patients/:dfn/profile`],
-        [['post'], `${prefix}/api/patients/:dfn/episodes/:episodeId/draft`],
-        [['get'], `${prefix}/api/summary-jobs/:id`],
+        [['get'], '/health'],
+        [['get'], '/usage'],
+        [['get'], '/patients/:dfn/record'],
+        [['post'], '/patients/:dfn/profile'],
+        [['post'], '/patients/:dfn/episodes/:episodeId/draft'],
+        [['get'], '/summary-jobs/:id'],
       ]);
-      assert.deepEqual(routes.filter((route) => !apiRoutes.includes(route)).map((route) => route.path),
+      assert.deepEqual(routes.map((route) => route.path),
         prefix ? [prefix, `${prefix}/*`] : ['*']);
       const staticLayer = app._router.stack.find((layer) => layer.name === 'serveStatic');
       assert.ok(staticLayer.regexp.test(`${prefix}/assets/app.js`));
     });
   }
+});
+
+test('the profile API mounts inside a host Express app under its own prefix', async () => {
+  const host = express();
+  host.use('/api/patient-profile', createProfileRouter());
+  host.get('/api/other', (_req, res) => res.json({ host: true }));
+  const server = host.listen(0);
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const ok = await (await fetch(`${base}/api/patient-profile/health`)).json();
+    assert.equal(ok.service, 'patient-episode-profile');
+    assert.deepEqual(await (await fetch(`${base}/api/other`)).json(), { host: true });
+    const unknown = await fetch(`${base}/api/patient-profile/nope`, { method: 'DELETE' });
+    assert.equal(unknown.status, 405);
+  } finally { server.close(); }
 });

@@ -14,14 +14,15 @@ function appMountPath() {
   return segments.length ? `/${segments.join('/')}` : '';
 }
 
-export function createApp() {
-  const app = express();
+// The profile API as an Express router, so a host backend (the EHR's own Express app) can mount it:
+//   app.use('/api/patient-profile', authMiddleware, createProfileRouter());
+// Routes are relative (/health, /patients/:dfn/profile, ...). Jobs and caches live in this process's memory.
+export function createProfileRouter() {
+  const router = express.Router();
   const jobs = createSummaryJobs();
-  app.use(express.json({ limit: '100kb' }));
-  const mountPath = appMountPath();
-  const apiPath = `${mountPath}/api` || '/api';
+  router.use(express.json({ limit: '100kb' }));
 
-  app.get(`${apiPath}/health`, (_req, res) => {
+  router.get(`/health`, (_req, res) => {
     const [aiModel, ...geminiFallbackModels] = configuredGeminiModels();
     const sansysBaseUrl = new URL(process.env.SANSYS_BASE_URL || 'https://ctehr.sansysinformatics.in/api').host;
     res.json({ ok: true, service: 'patient-episode-profile',
@@ -29,12 +30,12 @@ export function createApp() {
       aiModel, geminiFallbackModels, sansysBaseUrl,
       geminiKeyConfigured: Boolean(process.env.GEMINI_API_KEY) });
   });
-  app.get(`${apiPath}/usage`, (_req, res) => {
+  router.get(`/usage`, (_req, res) => {
     res.set('Cache-Control', 'no-store');
     const current = getLlm();
     res.json(current?.usage ? current.usage() : { resetsAt: null, models: [] });
   });
-  app.get(`${apiPath}/patients/:dfn/record`, async (req, res, next) => {
+  router.get(`/patients/:dfn/record`, async (req, res, next) => {
     try {
       res.json(await fetchPatientRecord(req.params.dfn, { fresh: req.query.fresh === 'true' }));
     } catch (error) {
@@ -60,14 +61,14 @@ export function createApp() {
     while (profiles.size > 20) profiles.delete(profiles.keys().next().value);
     return profile;
   };
-  app.post(`${apiPath}/patients/:dfn/profile`, async (req, res, next) => {
+  router.post(`/patients/:dfn/profile`, async (req, res, next) => {
     try {
       const fresh = req.body?.fresh === true;
       if (req.body?.async === true) return res.status(202).json(jobs.start(JSON.stringify(['profile', req.params.dfn, fresh]), (progress) => runProfile(req.params.dfn, fresh, progress)));
       return res.json(await runProfile(req.params.dfn, fresh, () => {}));
     } catch (error) { return next(error); }
   });
-  app.post(`${apiPath}/patients/:dfn/episodes/:episodeId/draft`, async (req, res, next) => {
+  router.post(`/patients/:dfn/episodes/:episodeId/draft`, async (req, res, next) => {
     try {
       const { dfn, episodeId } = req.params;
       const task = async (onProgress) => {
@@ -79,19 +80,26 @@ export function createApp() {
       return res.json(await task(() => {}));
     } catch (error) { return next(error); }
   });
-  app.get(`${apiPath}/summary-jobs/:id`, (req, res) => {
+  router.get(`/summary-jobs/:id`, (req, res) => {
     res.set('Cache-Control', 'no-store');
     const job = jobs.get(req.params.id);
     return job ? res.json(job) : res.status(404).json({ error: 'Summary job expired or was lost after a server restart. Generate again.' });
   });
   // Clinical data remains read-only; POST routes generate transient AI views.
-  app.use(apiPath, (_req, res) => res.status(405).set('Allow', 'GET, POST').json({ error: 'Unsupported profile API request.' }));
-  app.use((error, req, res, _next) => {
+  router.use((_req, res) => res.status(405).set('Allow', 'GET, POST').json({ error: 'Unsupported profile API request.' }));
+  router.use((error, req, res, _next) => {
     const status = Number(error.status) || 500;
     const message = error.message || 'Clinical data request failed.';
     console.error(`[profile-api] ${req.method} ${req.originalUrl} -> ${status}: ${message}`);
     res.status(status).json({ error: message });
   });
+  return router;
+}
+
+export function createApp() {
+  const app = express();
+  const mountPath = appMountPath();
+  app.use(`${mountPath}/api`, createProfileRouter());
 
   const dist = path.join(here, '..', 'dist');
   app.use(mountPath || '/', express.static(dist));

@@ -249,7 +249,8 @@ test('request retries network/5xx twice, does not retry 4xx/invalid JSON and app
 test('fresh propagates through every record request and the HTTP route', async () => {
   const app = createApp();
   // Invoke the registered Express handler without opening a listening socket.
-  const route = app._router.stack.find((layer) => layer.route?.path.endsWith('/patients/:dfn/record')).route;
+  const api = app._router.stack.find((layer) => layer.handle?.stack?.some((inner) => inner.route)).handle;
+  const route = api.stack.find((layer) => layer.route?.path === '/patients/:dfn/record').route;
   assert.equal(route.methods.get, true);
   const invoke = async (fresh) => {
     let result;

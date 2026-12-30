@@ -156,6 +156,28 @@ Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests:
   range. PAT123456 has a blood count with Hb 10.8 (13–17), low MCV/MCH and high RDW.
   Not used by the app yet.
 
+## Round 7: Backend inside the EHR backend (2026-12-30)
+
+- The EHR team asked whether the profile backend could live inside the EHR's own
+  Express backend instead of running as a second process. It can now:
+  `server/app.js` exports `createProfileRouter()`, an Express router with all API
+  routes, and the EHR mounts it with
+  `app.use('/api/patient-profile', auth, createProfileRouter())`, the same pattern as
+  the discharge summary's `/api/discharge`.
+- No new dependencies (only `express`). The copied folder carries a one-line
+  `package.json` (`"type": "module"`), so it loads in an EHR backend that uses
+  `require` as well as one that uses `import`. Checked by mounting the copied files in
+  a CommonJS test backend: health, record, job start and job polling all worked, and
+  the host's own routes were untouched.
+- The standalone server (Render) mounts the same router, so there is one code path.
+- `docs/ehr-integration.md` now leads with option A (mount inside the EHR backend, 7
+  steps) and keeps option B (separate process behind a proxy).
+- Caveat written into the guide: jobs live in process memory, so the EHR should run
+  one backend instance for this route, or use sticky sessions.
+- First EHR test run: the profile renders inside the EHR page at
+  `/ai-patient-profile/:dfn` once the backend runs `profile-v2` with the Gemini key in
+  the backend's `.env`.
+
 ---
 
 ## Vocabulary

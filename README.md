@@ -182,7 +182,7 @@ The built UI and SPA routes are served under the same application prefix.
 
 ## Embedding in the EHR
 
-The EHR integration (backend as its own process behind the EHR's proxy, frontend as `src/features/patientProfile/` rendering `<PatientProfile dfn episodeId />`) is described in [docs/ehr-integration.md](docs/ehr-integration.md).
+The EHR integration is described in [docs/ehr-integration.md](docs/ehr-integration.md): the backend mounts inside the EHR's Express backend with `app.use('/api/patient-profile', auth, createProfileRouter())` (or runs as its own process), and the frontend is copied in as `src/features/patientProfile/`, rendering `<PatientProfile dfn episodeId />`.
 
 ## Deployment on Render
 

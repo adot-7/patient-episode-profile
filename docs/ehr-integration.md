@@ -3,11 +3,13 @@
 How to add the Patient Profile to EHR 5.0, following the same pattern as the AI
 Discharge Summary (`src/features/aiDischarge/`).
 
-In one paragraph: the **backend** (`server/`) runs on the EHR server as its own Node
-process. The **frontend** is copied into the EHR as `src/features/patientProfile/` and
-shown when the doctor clicks "Patient Profile" on the dashboard. The browser calls the
-EHR's own origin (`/api/patient-profile/...`), and the EHR server forwards those calls
-to the backend process. The Gemini key exists only in the backend's `.env`.
+In one paragraph: the **frontend** is copied into the EHR as `src/features/patientProfile/`
+and shown when the doctor clicks "Patient Profile" on the dashboard. The **backend**
+(`server/`) is copied into the EHR's Express backend and mounted at
+`/api/patient-profile`, the same way the discharge summary is mounted at
+`/api/discharge`. The browser only ever calls the EHR's own origin. The Gemini key exists
+only in the EHR backend's `.env`. (Running the backend as its own process is also
+supported; see section 3, option B.)
 
 ---
 
@@ -19,15 +21,14 @@ Doctor's browser
        └─ Dashboard → "Patient Profile" button → <PatientProfile dfn episodeId />
              │  same-origin: /api/patient-profile/...
              ▼
-       EHR web server / gateway (nginx or Node)   — checks the user is logged in, forwards
-             │  internal: http://127.0.0.1:3002/api/...
-             ▼
-       Patient Profile backend (Node 20 + Express, this repo's server/)
+       EHR Node/Express backend (src/app.js)
+         app.use('/api/patient-profile', auth, createProfileRouter())
+             │  profile code copied into src/services/patientProfile/
              ├─ Sansys read API   https://ctehr.sansysinformatics.in/api   (read-only)
-             └─ Google Gemini     (free tier; key in backend .env only)
+             └─ Google Gemini     (free tier; key in the backend .env only)
 ```
 
-Why two parts:
+Why there is backend code at all (and not only React):
 
 - The React app runs in the doctor's browser, so it cannot keep the Gemini key secret.
 - The quote checks, safety findings and sentence checks must run where they cannot be
@@ -96,10 +97,91 @@ The doctor never types the patient ID. The EHR passes it in.
   behaviour: every "source" chip opens the source panel showing the exact record entry
   or note quote. That traceability is the point of the feature.
 
-## 3. Backend: running it on the EHR server
+## 3. Backend: adding it to the EHR backend
 
-Requirements: Node 20 or newer. The backend needs outbound HTTPS to
-`ctehr.sansysinformatics.in` and `generativelanguage.googleapis.com`.
+### Option A (recommended): mount it inside the EHR's Express backend
+
+This is the discharge-summary pattern. No new process, port or proxy.
+
+**Step 1. Copy the code.** Copy these files from this repo's `server/` into the EHR
+backend, for example as `src/services/patientProfile/` (or wherever the EHR keeps
+code that calls external services):
+
+```text
+app.js            exports createProfileRouter(), the only thing the EHR imports
+profile.js        the pipeline: record → note facts → findings → links → narrative
+patientRecord.js  reads Sansys and builds one normalized patient record
+sansysClient.js   HTTP client for the Sansys read API (retries, timeouts)
+llm.js            Gemini client: fallbacks, free-tier limits, usage counts
+noteFacts.js  reconcile.js  clinicalMap.js  connections.js  narrative.js
+salience.js   summaryJobs.js
+```
+
+Do **not** copy `index.js` (standalone server start) or `environment.js` (loads
+`.env`); the EHR has its own `app.js` and its own `.env` loading.
+
+**Step 2. Dependencies.** None to add. The code uses only `express` (the EHR already has
+it) and built-in Node modules. Node 20 or newer is required.
+
+**Step 3. Module format.** The files use `import`/`export` (ES modules). Put a one-line
+`package.json` in the copied folder so Node treats them that way whatever the rest of
+the backend uses:
+
+```json
+{ "type": "module" }
+```
+
+**Step 4. Mount the router in `src/app.js`**, after the EHR's login middleware and
+before its 404 and error handlers.
+
+If the EHR backend uses `import`:
+
+```js
+import { createProfileRouter } from './services/patientProfile/app.js';
+
+app.use('/api/patient-profile', authenticationMiddleware, createProfileRouter());
+```
+
+If it uses `require` (CommonJS), load it with `import()` and keep the route in place:
+
+```js
+const profileRouter = import('./services/patientProfile/app.js')
+  .then(({ createProfileRouter }) => createProfileRouter());
+
+app.use('/api/patient-profile', authenticationMiddleware,
+  (req, res, next) => profileRouter.then((router) => router(req, res, next), next));
+```
+
+Use the same middleware names the `/api/discharge` mount uses. Do not add
+`/api/patient-profile` again inside the routes; the router's paths are relative
+(`/health`, `/patients/:dfn/profile`, and so on). The router brings its own JSON body
+parser and error handler, and its errors come back as `{ "error": "..." }`.
+
+**Step 5. Configuration.** Add the variables from section 6 to the EHR backend's
+`.env`. The code reads them when a request arrives, so the EHR's existing `.env`
+loading is enough.
+
+**Step 6. Run one backend instance (or use sticky sessions).** Profile jobs and the
+short-lived cache are kept in that process's memory. The browser starts a job and
+then polls it. If the EHR runs several copies of the backend (pm2 cluster mode,
+several containers) and a poll reaches a different copy, it gets "Summary job
+expired". One instance is enough for this feature, or route each user to the same
+instance.
+
+**Step 7. Check it.**
+
+```text
+GET /api/patient-profile/health   →  { "ok": true, "geminiKeyConfigured": true, ... }
+```
+
+Then open the profile from the dashboard for PAT200005.
+
+**When this repo changes:** copy the `server/` files again (same list as Step 1). The
+API paths and the frontend do not change.
+
+### Option B: run it as its own process
+
+Use this if the profile should not share a process with the EHR backend.
 
 ```bash
 git clone <this repo>  &&  cd patient-episode-profile
@@ -107,26 +189,17 @@ git checkout profile-v2
 npm ci
 cp .env.example .env        # then fill in GEMINI_API_KEY (section 6)
 npm start                   # listens on PORT (default 3002)
+pm2 start server/index.js --name patient-profile && pm2 save   # or systemd / Docker
 ```
 
-`npm run build` is only needed for the standalone page. The EHR uses its own frontend,
-so the backend only has to answer `/api`.
+The backend needs outbound HTTPS to `ctehr.sansysinformatics.in` and
+`generativelanguage.googleapis.com`. **Do not expose port 3002 to the internet.** It
+has no login of its own, so bind it to localhost and let the EHR forward to it.
 
-Keep it running with whatever the server already uses (pm2, systemd or Docker; a
-`Dockerfile` is included). Example with pm2:
+## 4. Forwarding `/api/patient-profile/*` (option B only)
 
-```bash
-pm2 start server/index.js --name patient-profile && pm2 save
-```
-
-**Do not expose port 3002 to the internet.** The backend has no login of its own; the
-EHR in front of it handles that. Bind it to localhost or the internal network only.
-
-Health check: `GET http://127.0.0.1:3002/api/health` → `{ "ok": true, ... }`.
-
-## 4. Forwarding `/api/patient-profile/*` to the backend
-
-Do it the same way as `/api/discharge/*`. If the EHR is served by **nginx**:
+With option A there is nothing to forward. With option B, forward the same way as any
+other internal service. **nginx**:
 
 ```nginx
 location /api/patient-profile/ {
@@ -137,11 +210,10 @@ location /api/patient-profile/ {
 }
 ```
 
-If it is a **Node/Express** gateway:
+**Express** (`http-proxy-middleware`):
 
 ```js
-import { createProxyMiddleware } from 'http-proxy-middleware';
-app.use('/api/patient-profile', requireLogin, createProxyMiddleware({
+app.use('/api/patient-profile', authenticationMiddleware, createProxyMiddleware({
   target: 'http://127.0.0.1:3002', changeOrigin: true,
   pathRewrite: { '^/api/patient-profile': '/api' },
 }));
@@ -201,7 +273,7 @@ the frontend shows "generate again". `api.js` already implements all of this.
 
 The full contract, with every field, is in `docs/v2-design.md`.
 
-## 6. Configuration (`.env` on the backend only)
+## 6. Configuration (the backend `.env` only)
 
 | Variable | Value |
 |---|---|
@@ -211,7 +283,7 @@ The full contract, with every field, is in `docs/v2-design.md`.
 | `GEMINI_LIMITS` | Free-tier limits per model, `model=perMinute/tokensPerMinute/perDay`, e.g. `gemini-3.5-flash-lite=15/250000/500` |
 | `GEMINI_TIMEOUT_MS` | `60000` |
 | `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api`. On the EHR server this can be the internal address of the same API. |
-| `PORT` | `3002` |
+| `PORT` | `3002` (option B only; with option A the EHR's own port is used) |
 
 Cost per patient: 5–7 Gemini calls (about 5k tokens for a small record, about 32k for a
 large one), plus 1 call per episode clinical course. Results are cached for a few
@@ -233,7 +305,8 @@ minutes, so reopening the same patient costs nothing.
 - [ ] Progress steps advance, and the page fills in within about 40 s for PAT123456.
 - [ ] Clicking a source number or chip opens the source panel with the record entry or note quote.
 - [ ] "Refresh from EHR" re-reads Sansys (e.g. after a new note is added).
-- [ ] Stopping the backend shows a readable error inside the profile; the rest of the EHR is unaffected.
+- [ ] `GET /api/patient-profile/health` shows `"geminiKeyConfigured": true`.
+- [ ] If Gemini is unavailable, the profile still shows EHR records with an amber notice; the rest of the EHR is unaffected.
 - [ ] No EHR styles changed outside the profile (check the dashboard and orders pages).
 - [ ] The browser network tab shows calls only to `/api/patient-profile/...`, never to Google.
 
