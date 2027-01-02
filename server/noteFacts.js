@@ -1,4 +1,19 @@
+import { createHash } from 'node:crypto';
 const VERSION = 'note-facts-v2.3';
+// Cache only fully extracted notes; batch boundaries differ between an Episode and an overview.
+// Each AI client owns a bounded cache so separate configurations never share generated facts.
+const noteCaches = new WeakMap();
+const MAX_CACHED_NOTES = 500;
+const CACHE_TTL = 6 * 60 * 60 * 1000;
+const noteKey = (note) => JSON.stringify([note.id, createHash('sha256').update(note.text).digest('hex'), VERSION]);
+
+function forNote(fact, note) {
+  return { ...fact, id: `nf:${note.noteIen}:${fact.quoteStart}:${fact.category}`,
+    date: fact.dateSource === 'note-entry' ? (note.dateTime || '').slice(0, 10) : fact.date,
+    episodeIds: [...(note.episodeIds || [])], noteTitle: note.title, noteDateTime: note.dateTime,
+    source: { ...fact.source, noteIen: note.noteIen } };
+}
+
 export const CATEGORIES = ['medication', 'allergy', 'diagnosis', 'symptom', 'procedure', 'lab_result', 'vital', 'plan', 'history', 'assessment'];
 export const STATUSES = ['given', 'prescribed', 'started', 'continued', 'stopped', 'held', 'not_given', 'present', 'resolved', 'suspected', 'denied', 'planned', 'reported'];
 const fields = ['noteId', 'category', 'name', 'generic', 'detail', 'status', 'date', 'quote'];
@@ -72,10 +87,28 @@ function batchNotes(notes) {
 
 export async function extractNoteFacts(record, llm, { onProgress } = {}) {
   const notes = (record.notes || []).filter((note) => note.text?.trim());
-  const batches = batchNotes(notes);
+  const cacheIdentity = llm?.cacheIdentity || llm;
+  if (llm && !noteCaches.has(cacheIdentity)) noteCaches.set(cacheIdentity, new Map());
+  const cache = llm && noteCaches.get(cacheIdentity);
+  if (cache) for (const [key, entry] of cache) if (entry.expires <= Date.now()) cache.delete(key);
+  const cached = notes.filter((note) => cache?.has(noteKey(note)));
+  const batches = batchNotes(notes.filter((note) => !cache?.has(noteKey(note))));
   const result = { facts: [], rejected: [], batches: batches.length };
   const seen = new Set();
   const readNotes = new Set();
+  for (const note of cached) {
+    const key = noteKey(note);
+    const entry = cache.get(key);
+    cache.delete(key); cache.set(key, entry); // least recently used first
+    for (const fact of structuredClone(entry.facts)) {
+      const current = forNote(fact, note);
+      if (!seen.has(current.id)) { seen.add(current.id); result.facts.push(current); }
+    }
+    result.rejected.push(...structuredClone(entry.rejected));
+    readNotes.add(note.id);
+  }
+  const remaining = new Map();
+  for (const batch of batches) for (const { note } of batch) remaining.set(note.id, (remaining.get(note.id) || 0) + 1);
   onProgress?.({ stage: 'extract', completed: 0, total: batches.length,
     notesWithText: notes.length, skipped: (record.notes || []).length - notes.length });
   if (!llm) return { ...result, batches: 0 };
@@ -143,7 +176,16 @@ export async function extractNoteFacts(record, llm, { onProgress } = {}) {
           noteDateTime: note.dateTime,
           source: { type: 'note', noteId: note.id, noteIen: note.noteIen, quote, quoteStart, quoteEnd } });
       }
-      batch.forEach(({ note }) => readNotes.add(note.id));
+      batch.forEach(({ note }) => {
+        readNotes.add(note.id);
+        remaining.set(note.id, remaining.get(note.id) - 1);
+        if (remaining.get(note.id) === 0) {
+          cache.set(noteKey(note), { expires: Date.now() + CACHE_TTL,
+            facts: structuredClone(result.facts.filter((fact) => fact.noteId === note.id)),
+            rejected: structuredClone(result.rejected.filter((entry) => entry.fact?.noteId === note.id)) });
+          while (cache.size > MAX_CACHED_NOTES) cache.delete(cache.keys().next().value);
+        }
+      });
       onProgress?.({ stage: 'extract', completed: batchIndex + 1, total: batches.length, facts: result.facts.length });
     } catch (error) {
       // Preserve already verified batches when a later request fails.

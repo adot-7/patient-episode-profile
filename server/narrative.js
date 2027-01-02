@@ -1,3 +1,4 @@
+import { scopeToEpisode } from './episodeScope.js';
 import { compactFact, resolveFactId, salientFacts } from './salience.js';
 const sentenceSchema = { type: 'object', additionalProperties: false, required: ['text', 'factIds'],
   properties: { text: { type: 'string' }, factIds: { type: 'array', minItems: 1, items: { type: 'string' } } } };
@@ -107,10 +108,10 @@ export function fallbackNarrative(record, { episodeId } = {}) {
 }
 
 export async function writeNarrative(record, facts, findings, links, llm, { episodeId } = {}) {
-  const scopedFacts = episodeId ? facts.filter((fact) => fact.episodeIds?.includes(episodeId)) : facts;
+  const { facts: scopedFacts, findings: relevantFindings } = scopeToEpisode({ facts, findings }, episodeId);
   const factMap = new Map(scopedFacts.map((fact) => [fact.id, fact]));
   const episodeNumbers = new Map((record.episodes || []).map((episode) => [episode.id, episode.number]));
-  const scopedFindings = findings.filter((finding) => finding.factIds.every((id) => factMap.has(id)));
+  const scopedFindings = relevantFindings.filter((finding) => finding.factIds.every((id) => factMap.has(id)));
   const scopedLinks = links.filter((link) => factMap.has(link.from) && factMap.has(link.to));
   const fallback = fallbackNarrative(record, { episodeId });
   if (!llm) return fallback;

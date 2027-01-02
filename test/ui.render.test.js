@@ -21,7 +21,7 @@ const bundle = buildSync({
       export { default as Sections } from './Sections.jsx';
       export { default as Timeline } from './Timeline.jsx';
       export { DiagnosisMap, AllergyMap } from './ClinicalMap.jsx';
-      export { getUsage, configureApi } from './api.js';
+      export { getUsage, configureApi, fetchProfile, draftEpisode } from './api.js';
       export { default as PatientProfile } from './PatientProfile.jsx';
       export { SectionJumps } from './App.jsx';
       export { default as Progress } from './Progress.jsx';
@@ -37,7 +37,7 @@ const bundle = buildSync({
 });
 const compiled = { exports: {} };
 new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(createRequire(import.meta.url), compiled, compiled.exports);
-const { PatientProfile, configureApi, DraftingFeedback, ClinicalCourse, Findings, Connections, PredictiveAnalysis, EpisodeRail, Sections, Header, Timeline, DiagnosisMap, AllergyMap, getUsage, SectionJumps, Progress, SourceDrawer, Banner, AllergyStrip } = compiled.exports;
+const { PatientProfile, configureApi, fetchProfile, draftEpisode, DraftingFeedback, ClinicalCourse, Findings, Connections, PredictiveAnalysis, EpisodeRail, Sections, Header, Timeline, DiagnosisMap, AllergyMap, getUsage, SectionJumps, Progress, SourceDrawer, Banner, AllergyStrip } = compiled.exports;
 const fixture = (patient) => JSON.parse(fs.readFileSync(new URL(`./fixtures/ui/profile-pat${patient}.json`, import.meta.url)));
 const noop = () => {};
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
@@ -53,7 +53,7 @@ test('clinical course starts with the eyebrow, has cited prose and no title or b
   assert.doesNotMatch(markup, /handover|<h2|<ul|<li/i);
   const episode = render(ClinicalCourse, { episode: { number: 4 }, onDraft: noop, ...common(profile) });
   assert.match(episode, /Clinical course · Episode 4 · AI-drafted, every sentence linked to sources/);
-  assert.match(episode, />Draft episode clinical course<\/button>/);
+  assert.match(episode, />Generate clinical course for this episode<\/button>/);
   assert.doesNotMatch(episode, /handover/i);
 });
 
@@ -408,4 +408,82 @@ test('configureApi points requests at the embedding app proxy with its headers',
     await getUsage();
     assert.equal(calls[1].url, '/api/usage');
   } finally { globalThis.fetch = original; configureApi(); }
+});
+
+
+test('overview and episode generation buttons are explicit and unrequested AI has a neutral state', () => {
+  const props = { ai: { requested: false, mode: 'records-only', usage: { calls: 0 } },
+    coverage: { notesRead: 0, factsExtracted: 0 }, factsById: new Map(), onSource: noop };
+  const overview = render(ClinicalCourse, { ...props, onGenerate: noop });
+  assert.match(overview, />Generate overview<\/button>/);
+  assert.match(overview, /EHR records are ready to review/);
+  assert.doesNotMatch(overview, /notice amber|busy or unavailable|Reused cached AI results/);
+  const episode = render(ClinicalCourse, { ...props, episode: { number: 3 }, onDraft: noop });
+  assert.match(episode, />Generate clinical course for this episode<\/button>/);
+  assert.doesNotMatch(episode, /Generate overview|busy or unavailable/);
+  const failure = render(ClinicalCourse, { ...props, ai: { mode: 'records-only', requested: true, error: 'Unavailable' } });
+  assert.match(failure, /AI service is busy or unavailable/);
+});
+
+test('profile API opens with ai:false; explicit overview and episode requests use independent async jobs', async (t) => {
+  const calls = [];
+  configureApi();
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    return { ok: true, status: 200, json: async () => ({ narrative: null }) };
+  });
+  await fetchProfile('PAT200005');
+  await fetchProfile('PAT200005', undefined, undefined, true);
+  await fetchProfile('PAT200005', undefined, undefined, false, true);
+  await draftEpisode('PAT200005', 'episode-3');
+  assert.deepEqual(calls.map((call) => call.body), [{ ai: false }, { ai: false, fresh: true }, { async: true }, { async: true }]);
+  assert.equal(calls[3].url, '/api/patients/PAT200005/episodes/episode-3/draft');
+});
+
+test('patient hook opens without AI, enables AI only on Generate overview, and preserves Refresh behavior', async () => {
+  const slots = []; let cursor = 0; const pending = [];
+  const profiles = []; const records = [];
+  let currentProfile = { record: { episodes: [] }, sections: {}, ai: { requested: false } };
+  const fakeReact = {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = initial;
+      return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }];
+    },
+    useCallback: (callback) => callback,
+    useEffect(callback, deps) {
+      const index = cursor++;
+      const previous = slots[index];
+      if (!previous || deps.some((value, i) => value !== previous.deps[i])) {
+        pending.push(() => { previous?.cleanup?.(); slots[index] = { deps, cleanup: callback() }; });
+      }
+    },
+  };
+  const hook = buildSync({ entryPoints: [fileURLToPath(new URL('../client/src/v2/usePatient.js', import.meta.url))],
+    bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react', './api.js'] });
+  const module = { exports: {} };
+  const fakeApi = {
+    fetchRecord: async (dfn) => { records.push(dfn); return currentProfile.record; },
+    fetchProfile: async (...args) => { profiles.push(args); return currentProfile; },
+  };
+  new Function('require', 'module', 'exports', hook.outputFiles[0].text)((name) => name === 'react' ? fakeReact : fakeApi, module, module.exports);
+  const renderHook = async () => {
+    cursor = 0; let value = module.exports.default('patient');
+    pending.splice(0).forEach((effect) => effect());
+    await new Promise((resolve) => setImmediate(resolve));
+    cursor = 0; value = module.exports.default('patient');
+    return value;
+  };
+  let value = await renderHook();
+  assert.equal(records.length, 1);
+  assert.equal(profiles.length, 1);
+  assert.deepEqual(profiles[0].slice(3), [false, false]);
+  value.refresh(); value = await renderHook();
+  assert.deepEqual(profiles[1].slice(3), [true, false]);
+  currentProfile = { ...currentProfile, ai: { requested: true, mode: 'full' } };
+  value.generateOverview(); value = await renderHook();
+  assert.deepEqual(profiles[2].slice(3), [false, true]);
+  value.refresh(); await renderHook();
+  assert.deepEqual(profiles[3].slice(3), [true, true]);
+  slots.forEach((slot) => slot?.cleanup?.());
 });

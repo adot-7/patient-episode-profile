@@ -17,9 +17,9 @@ function appMountPath() {
 // The profile API as an Express router, so a host backend (the EHR's own Express app) can mount it:
 //   app.use('/api/patient-profile', authMiddleware, createProfileRouter());
 // Routes are relative (/health, /patients/:dfn/profile, ...). Jobs and caches live in this process's memory.
-export function createProfileRouter() {
+export function createProfileRouter({ fetchRecord = fetchPatientRecord, createLlm = createLlmFromEnv } = {}) {
   const router = express.Router();
-  const jobs = createSummaryJobs();
+  const jobs = createSummaryJobs({ concurrency: 2 });
   router.use(express.json({ limit: '100kb' }));
 
   router.get(`/health`, (_req, res) => {
@@ -37,18 +37,18 @@ export function createProfileRouter() {
   });
   router.get(`/patients/:dfn/record`, async (req, res, next) => {
     try {
-      res.json(await fetchPatientRecord(req.params.dfn, { fresh: req.query.fresh === 'true' }));
+      res.json(await fetchRecord(req.params.dfn, { fresh: req.query.fresh === 'true' }));
     } catch (error) {
       next(error);
     }
   });
   // v2: one patient-level profile job (record → verified note facts → findings → links → narrative).
   let llm;
-  const getLlm = () => (llm === undefined ? (llm = createLlmFromEnv()) : llm);
+  const getLlm = () => (llm === undefined ? (llm = createLlm()) : llm);
   const profiles = new Map(); // dfn → last completed ProfileResult (in memory only)
   const runProfile = async (dfn, fresh, onProgress) => {
     onProgress({ stage: 'fetching-record' });
-    const record = await fetchPatientRecord(dfn, { fresh, onProgress });
+    const record = await fetchRecord(dfn, { fresh, onProgress });
     const profile = await buildProfile(record, { llm: getLlm(), onProgress });
     profile.generatedAt = new Date().toISOString();
     // If the AI service is busy, keep showing the last complete profile (clearly marked) instead of
@@ -64,6 +64,13 @@ export function createProfileRouter() {
   router.post(`/patients/:dfn/profile`, async (req, res, next) => {
     try {
       const fresh = req.body?.fresh === true;
+      // Opening a patient never starts AI work. A completed AI overview can be returned for free.
+      if (req.body?.ai === false) {
+        const cached = !fresh && profiles.get(req.params.dfn);
+        if (cached && ['full', 'partial'].includes(cached.ai?.mode)) return res.json(cached);
+        const record = await fetchRecord(req.params.dfn, { fresh });
+        return res.json(await buildProfile(record, { llm: null, aiRequested: false }));
+      }
       if (req.body?.async === true) return res.status(202).json(jobs.start(JSON.stringify(['profile', req.params.dfn, fresh]), (progress) => runProfile(req.params.dfn, fresh, progress)));
       return res.json(await runProfile(req.params.dfn, fresh, () => {}));
     } catch (error) { return next(error); }
@@ -72,11 +79,12 @@ export function createProfileRouter() {
     try {
       const { dfn, episodeId } = req.params;
       const task = async (onProgress) => {
-        const profile = profiles.get(dfn) || await runProfile(dfn, false, onProgress);
-        onProgress({ stage: 'narrative' });
-        return buildEpisodeDraft(profile.record, profile, episodeId, { llm: getLlm() });
+        const profile = profiles.get(dfn);
+        onProgress({ stage: 'fetching-record' });
+        const record = profile?.record || await fetchRecord(dfn, { onProgress });
+        return buildEpisodeDraft(record, profile, episodeId, { llm: getLlm(), onProgress });
       };
-      if (req.body?.async === true) return res.status(202).json(jobs.start(JSON.stringify(['draft', dfn, episodeId, Date.now()]), task));
+      if (req.body?.async === true) return res.status(202).json(jobs.start(JSON.stringify(['draft', dfn, episodeId]), task));
       return res.json(await task(() => {}));
     } catch (error) { return next(error); }
   });

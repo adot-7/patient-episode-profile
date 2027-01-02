@@ -1,3 +1,4 @@
+import { scopeToEpisode } from './episodeScope.js';
 import { extractNoteFacts } from './noteFacts.js';
 import { createIngredientLookup, reconcile } from './reconcile.js';
 import { findConnections } from './connections.js';
@@ -14,18 +15,20 @@ function usageDelta(before = {}, after = {}) {
       outputTokens: value.outputTokens - (prior.outputTokens || 0) };
     if (delta.calls > 0) byStage[name] = delta;
   }
-  return { calls: Object.values(byStage).reduce((sum, item) => sum + item.calls, 0),
+  return { calls: (after.calls || 0) - (before.calls || 0),
     inputTokens: (after.inputTokens || 0) - (before.inputTokens || 0),
     outputTokens: (after.outputTokens || 0) - (before.outputTokens || 0), byStage };
 }
 
-export async function buildProfile(record, { llm = null, onProgress } = {}) {
+export async function buildProfile(record, { llm = null, onProgress, episodeId, aiRequested = true } = {}) {
+  llm = llm?.scope?.() || llm;
   const errors = [];
   const initialStats = llm?.stats?.() || {};
   const initialCalls = initialStats.calls || 0;
   let extraction = { facts: [], rejected: [], batches: 0 };
   let ingredients = new Map();
-  const notesById = new Map((record.notes || []).map((note) => [note.id, note]));
+  const notes = (record.notes || []).filter((note) => !episodeId || note.episodeIds?.includes(episodeId));
+  const notesById = new Map(notes.map((note) => [note.id, note]));
   async function stage(name, action, fallback) {
     onProgress?.({ stage: name });
     try { return await action(); } catch (error) {
@@ -34,14 +37,15 @@ export async function buildProfile(record, { llm = null, onProgress } = {}) {
     }
   }
   if (llm) {
-    extraction = await stage('extraction', () => extractNoteFacts(record, llm, { onProgress }), extraction);
-    if (!ingredientLookups.has(llm)) ingredientLookups.set(llm, createIngredientLookup(llm));
+    extraction = await stage('extraction', () => extractNoteFacts({ ...record, notes }, llm, { onProgress }), extraction);
+    const cacheIdentity = llm.cacheIdentity || llm;
+    if (!ingredientLookups.has(cacheIdentity)) ingredientLookups.set(cacheIdentity, createIngredientLookup(llm));
     const names = [...(record.medications || []).map((item) => item.name),
       ...(record.allergies?.items || []).map((item) => item.allergen || item.name)];
-    ingredients = await stage('ingredients', () => ingredientLookups.get(llm)(names), ingredients);
-  } else errors.push('Gemini is unavailable; clinical notes were not read by AI (GEMINI_API_KEY is not configured).');
+    ingredients = await stage('ingredients', () => ingredientLookups.get(cacheIdentity)(names, llm), ingredients);
+  } else if (aiRequested) errors.push('Gemini is unavailable; clinical notes were not read by AI (GEMINI_API_KEY is not configured).');
   onProgress?.({ stage: 'reconcile' });
-  const reconciled = reconcile(record, extraction.facts, { ingredients });
+  const reconciled = scopeToEpisode(reconcile(record, extraction.facts, { ingredients }), episodeId);
   // Diagnosis → treatment and allergy → exposure map; its cross-reactivity findings feed the narrative.
   const mapped = llm ? await stage('clinical-map', () => buildClinicalMap(reconciled, llm), null) : null;
   const clinicalMap = mapped || await buildClinicalMap(reconciled, null);
@@ -49,18 +53,18 @@ export async function buildProfile(record, { llm = null, onProgress } = {}) {
   const deterministicConnections = await findConnections(reconciled.facts, reconciled.findings, null, { notesById });
   const connections = llm ? await stage('connections', () => findConnections(reconciled.facts, reconciled.findings, llm, { notesById }), deterministicConnections)
     : deterministicConnections;
-  const narrative = llm ? await stage('narrative', () => writeNarrative(record, reconciled.facts, reconciled.findings, connections.links, llm), fallbackNarrative(record))
-    : fallbackNarrative(record);
+  const narrative = llm ? await stage('narrative', () => writeNarrative(record, reconciled.facts, reconciled.findings, connections.links, llm, { episodeId }), fallbackNarrative(record, { episodeId }))
+    : aiRequested ? fallbackNarrative(record, { episodeId }) : null;
   const stats = llm?.stats?.() || {};
-  const coverage = { notesRead: llm ? (record.notes || []).filter((note) => note.text?.trim()).length : 0,
-    notesWithText: (record.notes || []).filter((note) => note.text?.trim()).length,
+  const coverage = { notesRead: llm ? notes.filter((note) => note.text?.trim()).length : 0,
+    notesWithText: notes.filter((note) => note.text?.trim()).length,
     factsExtracted: extraction.facts.length, factsRejected: extraction.rejected.length,
-    sentencesDropped: narrative.dropped, linksDropped: connections.dropped };
+    sentencesDropped: narrative?.dropped || 0, linksDropped: connections.dropped };
   // If extraction stopped midway, only count the notes actually submitted successfully.
   if (errors.some((error) => error.startsWith('extraction:'))) coverage.notesRead = extraction.notesRead || 0;
   finishClinicalMap(clinicalMap.clinicalMap, { links: connections.links, findings: reconciled.findings, facts: reconciled.facts });
   const result = { record, ...reconciled, links: connections.links, narrative, clinicalMap: clinicalMap.clinicalMap,
-    ai: { provider: llm ? 'gemini' : null, model: stats.model || stats.lastModel || null,
+    ai: { requested: aiRequested, provider: llm ? 'gemini' : null, model: stats.model || stats.lastModel || null,
       calls: (stats.calls || 0) - initialCalls,
       usage: usageDelta(initialStats, stats),
       ...(stats.cooldowns?.length ? { cooldowns: stats.cooldowns } : {}),
@@ -71,9 +75,24 @@ export async function buildProfile(record, { llm = null, onProgress } = {}) {
   return result;
 }
 
-export async function buildEpisodeDraft(record, profile, episodeId, { llm = null } = {}) {
+export async function buildEpisodeDraft(record, profile, episodeId, { llm = null, onProgress } = {}) {
   if (!(record.episodes || []).some((episode) => episode.id === episodeId)) {
     throw new Error(`Unknown episode: ${episodeId}`);
   }
-  return writeNarrative(record, profile.facts, profile.findings, profile.links, llm, { episodeId });
+  if (!profile || !['full', 'partial'].includes(profile.ai?.mode)) {
+    return buildProfile(record, { llm, onProgress, episodeId });
+  }
+  llm = llm?.scope?.() || llm;
+  const initialStats = llm?.stats?.() || {};
+  const scoped = scopeToEpisode(profile, episodeId);
+  onProgress?.({ stage: 'narrative' });
+  const narrative = await writeNarrative(record, scoped.facts, scoped.findings, scoped.links, llm, { episodeId });
+  const stats = llm?.stats?.() || {};
+  return { record, ...scoped, facts: profile.facts, clinicalMap: profile.clinicalMap, narrative,
+    coverage: { ...profile.coverage, scope: 'profile', sentencesDropped: narrative.dropped },
+    ai: { provider: llm ? 'gemini' : null, requested: true, model: stats.model || stats.lastModel || null,
+      mode: llm ? 'full' : 'records-only', usage: usageDelta(initialStats, stats),
+      calls: (stats.calls || 0) - (initialStats.calls || 0),
+      ...(stats.cooldowns?.length ? { cooldowns: stats.cooldowns } : {}),
+      ...(!llm ? { error: 'Gemini is unavailable; clinical notes were not read by AI (GEMINI_API_KEY is not configured).' } : {}) } };
 }

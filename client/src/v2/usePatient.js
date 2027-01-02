@@ -10,8 +10,10 @@ export default function usePatient(dfn) {
   const [profileLoading, setProfileLoading] = useState(true);
   const [progress, setProgress] = useState({ stage: 'fetching-record' });
   const [updated, setUpdated] = useState(null);
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const [request, setRequest] = useState({ revision: 0, recordRevision: 0, ai: false, fresh: false });
+  const refresh = useCallback(() => setRequest((current) => ({ revision: current.revision + 1, recordRevision: current.recordRevision + 1,
+    ai: profile?.ai?.requested !== false && !!profile, fresh: true })), [profile]);
+  const generateOverview = useCallback(() => setRequest((current) => ({ ...current, revision: current.revision + 1, ai: true, fresh: false })), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -28,7 +30,7 @@ export default function usePatient(dfn) {
     setProfileLoading(true); setProfileError(''); setProgress({ stage: 'fetching-record' });
     fetchProfile(dfn, controller.signal, (next) => {
       if (!controller.signal.aborted && next) setProgress(next);
-    }, revision > 0).then((result) => {
+    }, request.fresh, request.ai).then((result) => {
       if (controller.signal.aborted) return;
       if (!result.record || !result.sections) throw new Error('The profile response did not include EHR records and sections.');
       setProfile(result); setRecord(result.record); setRecordError(''); setUpdated(new Date());
@@ -36,7 +38,8 @@ export default function usePatient(dfn) {
       if (!controller.signal.aborted) setProfileError(error.message);
     }).finally(() => { if (!controller.signal.aborted) setProfileLoading(false); });
     return () => controller.abort();
-  }, [dfn, revision]);
+  }, [dfn, request]);
 
-  return { record, profile, recordError, profileError, recordLoading, profileLoading, progress, updated, refresh, revision };
+  return { record, profile, recordError, profileError, recordLoading, profileLoading,
+    generating: profileLoading && request.ai, progress, updated, refresh, generateOverview, revision: request.revision, recordRevision: request.recordRevision };
 }

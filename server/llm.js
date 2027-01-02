@@ -193,9 +193,30 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
     throw lastError || new LlmError('No Gemini model is available.', { code: 'unavailable', status: 503 });
   }
 
-  return {
-    json(args) {
-      const task = tail.then(() => run(args));
+  const client = {
+    // Measure inside the paced queue, so simultaneous Episode/overview runs have separate totals.
+    scope() {
+      const totals = { calls: 0, inputTokens: 0, outputTokens: 0, byName: {} };
+      return { cacheIdentity: client,
+        json: (args) => client.json(args, totals),
+        stats: () => ({ ...client.stats(), ...structuredClone(totals) }) };
+    },
+    json(args, scope) {
+      const task = tail.then(async () => {
+        const before = client.stats();
+        try { return await run(args); }
+        finally {
+          if (scope) {
+            const after = client.stats();
+            if (after.calls > before.calls) scope.model = after.model;
+            for (const key of ['calls', 'inputTokens', 'outputTokens']) scope[key] += after[key] - before[key];
+            for (const [name, value] of Object.entries(after.byName)) {
+              const stage = scope.byName[name] || (scope.byName[name] = { calls: 0, inputTokens: 0, outputTokens: 0 });
+              for (const key of ['calls', 'inputTokens', 'outputTokens']) stage[key] += value[key] - (before.byName[name]?.[key] || 0);
+            }
+          }
+        }
+      });
       tail = task.catch(() => {});
       return task;
     },
@@ -211,6 +232,7 @@ export function createLlm({ apiKey, models = configuredGeminiModels(), minInterv
           cooldownUntil: cooldown?.until > now() ? new Date(cooldown.until).toISOString() : null };
       }) }),
   };
+  return client;
 }
 
 export function createLlmFromEnv() {

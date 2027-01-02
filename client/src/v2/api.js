@@ -59,8 +59,8 @@ export async function summaryResult(response, signal, onProgress) {
 export async function fetchRecord(dfn, signal) {
   return (await request(`/patients/${encodeURIComponent(dfn)}/record`, { signal })).data;
 }
-export async function fetchProfile(dfn, signal, onProgress, fresh = false) {
-  const response = await request(`/patients/${encodeURIComponent(dfn)}/profile`, { signal, body: { async: true, ...(fresh ? { fresh: true } : {}) } });
+export async function fetchProfile(dfn, signal, onProgress, fresh = false, ai = false) {
+  const response = await request(`/patients/${encodeURIComponent(dfn)}/profile`, { signal, body: { ...(ai ? { async: true } : { ai: false }), ...(fresh ? { fresh: true } : {}) } });
   return summaryResult(response, signal, onProgress);
 }
 export async function draftEpisode(dfn, episodeId, signal, onProgress) {

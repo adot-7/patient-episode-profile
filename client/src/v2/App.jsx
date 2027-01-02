@@ -31,28 +31,29 @@ export function SectionJumps({ findings = [], links = [], factsById, view, narra
 }
 
 export function PatientWorkspace({ dfn, onOpen, embedded = false, initialEpisodeId = null, showBanner = true }) {
-  const { record, profile, recordError, profileError, recordLoading, profileLoading, progress, updated, refresh, revision } = usePatient(dfn);
+  const { record, profile, recordError, profileError, recordLoading, profileLoading, progress, updated, refresh, generateOverview, generating, revision, recordRevision } = usePatient(dfn);
   const usage = useUsage(!!profile);
   const [episodeId, setEpisode] = useState(initialEpisodeId);
   const [sourceId, setSource] = useState(null);
-  const [episodeDraft, setEpisodeDraft] = useState(null);
+  const [episodeDrafts, setEpisodeDrafts] = useState({});
+  useEffect(() => setEpisodeDrafts({}), [recordRevision]);
   const openerRef = useRef(null);
   const openSource = useCallback((id) => { openerRef.current = document.activeElement; setSource(id); }, []);
   const closeDrawer = useCallback(() => setSource(null), []);
   const mainRef = useRef(null);
+  const activeProfile = episodeId && episodeDrafts[episodeId] ? episodeDrafts[episodeId] : profile;
   const fallback = useMemo(() => recordView(record), [record]);
-  const sections = useMemo(() => ({ ...fallback.sections, ...profile?.sections }), [fallback, profile]);
-  const factsById = useMemo(() => makeFactIndex(record, profile), [record, profile]);
+  const sections = useMemo(() => ({ ...fallback.sections, ...activeProfile?.sections }), [fallback, activeProfile]);
+  const factsById = useMemo(() => makeFactIndex(record, activeProfile), [record, activeProfile]);
   const episode = record?.episodes?.find((item) => item.id === episodeId);
-  const draftKey = `${episodeId}-${revision}-${updated?.getTime() || 0}`;
-  const narrative = episode ? episodeDraft?.key === draftKey ? episodeDraft.narrative : null : profile?.narrative;
+  const narrative = episode ? episodeDrafts[episodeId]?.narrative : profile?.narrative;
   useEffect(() => {
     if (record && episodeId && !record.episodes?.some((item) => item.id === episodeId)) setEpisode(null);
   }, [record, episodeId]);
-  const findings = useMemo(() => (profile?.findings || []).map((item) => filterFinding(item, episodeId, factsById)).filter(Boolean), [profile, episodeId, factsById]);
-  const links = useMemo(() => (profile?.links || []).filter((link) => !episodeId || [link.from, link.to].every((id) => inEpisode(factsById.get(id) || {}, episodeId))), [profile, episodeId, factsById]);
+  const findings = useMemo(() => (activeProfile?.findings || []).map((item) => filterFinding(item, episodeId, factsById)).filter(Boolean), [activeProfile, episodeId, factsById]);
+  const links = useMemo(() => (activeProfile?.links || []).filter((link) => !episodeId || [link.from, link.to].some((id) => inEpisode(factsById.get(id) || {}, episodeId))), [activeProfile, episodeId, factsById]);
   const view = useMemo(() => sectionView(sections, record, episodeId), [sections, record, episodeId]);
-  function selectEpisode(id) { if (id !== episodeId) setEpisodeDraft(null); setEpisode(id); mainRef.current?.focus(); }
+  function selectEpisode(id) { setEpisode(id); mainRef.current?.focus(); }
   const hasAllergyError = Object.entries(record?.coverage?.perEndpoint || {}).some(([key, value]) => key.includes('/allergies/') && !value.ok);
   return <div className="pep-root">
     <div className="app-shell" inert={sourceId ? '' : undefined}>
@@ -64,19 +65,22 @@ export function PatientWorkspace({ dfn, onOpen, embedded = false, initialEpisode
         </section>}
         {record && <AllergyStrip rows={sections.allergies} assessment={record.allergies?.assessment} onSource={openSource} error={hasAllergyError} />}
         {!record && <div className="allergy-strip"><strong>Allergies</strong><span className="badge neutral">{recordLoading || profileLoading ? 'Awaiting allergy assessment' : 'Allergy list unavailable'}</span></div>}
-        <div className="record-status" role="status"><span>{profileLoading ? profile ? 'Refreshing profile · previous record remains visible until updated' : 'EHR records first · profile preparation in progress' : profile ? 'Reconciled patient profile' : 'EHR records only'}</span><span>{updated ? `Updated ${formatDateTime(updated)}` : record?.retrievedAt ? `Record retrieved ${formatDateTime(record.retrievedAt)}` : ''}</span></div>
+        <div className="record-status" role="status"><span>{profileLoading ? profile ? 'Refreshing profile · previous record remains visible until updated' : 'Loading EHR records' : profile ? profile.ai?.requested === false ? 'EHR records · AI has not been requested' : 'Reconciled patient profile' : 'EHR records only'}</span><span>{updated ? `Updated ${formatDateTime(updated)}` : record?.retrievedAt ? `Record retrieved ${formatDateTime(record.retrievedAt)}` : ''}</span></div>
         {recordError && !record && <div className="notice error" role="alert"><strong>EHR records could not be loaded.</strong><p>{recordError}</p>{profileLoading && <p>The profile request is still running.</p>}</div>}
         {profileError && <div className="notice error" role="alert"><strong>{profile ? 'Refresh failed. The previous profile is still displayed.' : 'Profile preparation failed. Available EHR records remain visible.'}</strong><p>{profileError}</p><button type="button" onClick={refresh} disabled={profileLoading}>Retry from EHR</button></div>}
         <CoverageNotice coverage={record?.coverage} />
-        {profileLoading && <Progress key={revision} progress={progress} ai={profile?.ai} />}
+        {generating && <Progress key={revision} progress={progress} ai={profile?.ai} />}
         <div className="record-layout">
           <EpisodeRail episodes={record?.episodes} record={record} selected={episodeId} onSelect={selectEpisode} loading={!record && recordLoading} error={recordError} />
           <main id="main-content" className="main-column" tabIndex="-1" ref={mainRef}>
-            {episode ? <EpisodeCourse usage={usage} key={`course-${draftKey}`} dfn={dfn} episode={episode} profile={profile} loading={profileLoading} factsById={factsById} onSource={openSource} onNarrative={(next) => setEpisodeDraft({ key: draftKey, narrative: next })} /> : <ClinicalCourse usage={usage} narrative={profile?.narrative} episodeCount={record?.episodes?.length || 0} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={openSource} loading={profileLoading} />}
+            {(record?.episodes || []).map((item) => <div key={`${item.id}-${recordRevision}`} hidden={item.id !== episodeId}>
+              <EpisodeCourse usage={usage} dfn={dfn} episode={item} loading={!record} factsById={makeFactIndex(record, episodeDrafts[item.id] || profile)} onSource={openSource} onNarrative={(next) => setEpisodeDrafts((current) => ({ ...current, [item.id]: next }))} />
+            </div>)}
+            {!episode && <ClinicalCourse usage={usage} narrative={profile?.narrative} episodeCount={record?.episodes?.length || 0} coverage={profile?.coverage} ai={profile?.ai} factsById={factsById} onSource={openSource} loading={profileLoading} onGenerate={generateOverview} />}
             <SectionJumps findings={findings} links={links} factsById={factsById} view={view} narrative={narrative} episode={episode} />
-            <Findings key={`findings-${episodeId || 'all'}`} findings={findings} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
-            <Connections key={`connections-${episodeId || 'all'}`} links={links} factsById={factsById} onSource={openSource} ready={!!profile} loading={profileLoading} error={profileError} />
-            <Sections profile={profile} episodeId={episodeId} key={`sections-${episodeId || 'all'}`} view={view} record={record} narrative={narrative} factsById={factsById} onSource={openSource} loading={recordLoading || profileLoading} error={recordError || profileError} />
+            <Findings key={`findings-${episodeId || 'all'}`} findings={findings} factsById={factsById} onSource={openSource} ready={!!activeProfile} loading={profileLoading} error={profileError} />
+            <Connections key={`connections-${episodeId || 'all'}`} links={links} factsById={factsById} onSource={openSource} ready={!!activeProfile} loading={profileLoading} error={profileError} />
+            <Sections profile={activeProfile} episodeId={episodeId} key={`sections-${episodeId || 'all'}`} view={view} record={record} narrative={narrative} factsById={factsById} onSource={openSource} loading={recordLoading || profileLoading} error={recordError || profileError} />
             <footer className="page-footer">The EHR remains the clinical record. Review AI-drafted content before clinical use.</footer>
           </main>
         </div>

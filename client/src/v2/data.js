@@ -162,6 +162,6 @@ export function makeFactIndex(record, profile) {
 export function filterFinding(finding, episodeId, factsById) {
   if (!episodeId) return finding;
   const factIds = (finding.factIds || []).filter((id) => inEpisode(factsById.get(id) || {}, episodeId));
-  return factIds.length ? { ...finding, factIds } : null;
+  return factIds.length ? { ...finding, factIds: finding.kind === 'pending-orders' ? factIds : finding.factIds } : null;
 }
 

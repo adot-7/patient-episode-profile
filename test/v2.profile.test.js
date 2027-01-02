@@ -99,7 +99,63 @@ test('failed extraction retains structured data; failure after a batch retains t
 test('episode draft reuses profile facts and makes only the scoped narrative call', async () => {
   const profile = await buildProfile(fixture, { llm: fakeLlm() });
   const llm = fakeLlm();
-  await buildEpisodeDraft(fixture, profile, '1-19556254', { llm });
+  const draft = await buildEpisodeDraft(fixture, profile, '1-19556254', { llm });
+  assert.equal(draft.ai.usage.calls, 1);
+  assert.equal(draft.coverage.scope, 'profile');
   assert.deepEqual(llm.requests.map((request) => request.name), ['narrative']);
   await assert.rejects(buildEpisodeDraft(fixture, profile, 'missing', { llm }), /Unknown episode/);
+});
+
+function splitEpisodeRecord() {
+  const record = structuredClone(fixture);
+  record.notes[1].episodeIds = [record.episodes.find((episode) => episode.id !== '1-19556254').id];
+  return record;
+}
+
+const extractionInput = (request) => JSON.parse(request.prompt.split('\n').at(-1));
+
+test('episode without a profile extracts only its notes and reconciles against allergies in other episodes', async () => {
+  const record = splitEpisodeRecord();
+  record.allergies.items.push({ id: 'other-allergy', allergen: 'paracetamol', episodeIds: record.notes[1].episodeIds,
+    source: { type: 'endpoint', endpoint: '/allergies', recordId: 'other-allergy' } });
+  const llm = fakeLlm({ note_facts: { facts: [medicationFact] } });
+  const progress = [];
+  const draft = await buildEpisodeDraft(record, null, '1-19556254', { llm, onProgress: (value) => progress.push(value) });
+  assert.deepEqual(extractionInput(llm.requests.find((call) => call.name === 'note_facts')).map((note) => note.noteId), [record.notes[0].id]);
+  const conflict = draft.findings.find((finding) => finding.kind === 'allergy-medication-conflict');
+  assert.ok(conflict.factIds.includes('other-allergy'));
+  assert.ok(conflict.factIds.includes(medId));
+  assert.ok(draft.links.some((link) => [link.from, link.to].includes('other-allergy')));
+  assert.ok(draft.facts.some((fact) => fact.id === 'other-allergy'));
+  assert.equal(draft.coverage.notesWithText, 1);
+  assert.ok(draft.facts.filter((fact) => fact.source?.type === 'note').every((fact) => fact.episodeIds.includes('1-19556254')));
+  const narrativeInput = JSON.parse(llm.requests.find((call) => call.name === 'narrative').prompt);
+  assert.equal(narrativeInput.episodes.length, 1);
+  assert.ok(narrativeInput.facts.some((fact) => fact.id === 'other-allergy'));
+  assert.ok(progress.some((value) => value.stage === 'extract'));
+});
+
+test('per-note cache shares work from an episode to the overview and from the overview to another episode', async () => {
+  const record = splitEpisodeRecord();
+  for (const note of record.notes.filter((item) => item.text)) note.text += ' '.repeat(35000);
+  const llm = fakeLlm({ note_facts: (request) => ({ facts: extractionInput(request).some((note) => note.noteId === medicationFact.noteId) ? [medicationFact] : [] }) });
+  await buildEpisodeDraft(record, null, '1-19556254', { llm });
+  const afterEpisode = llm.requests.length;
+  const overview = await buildProfile(record, { llm });
+  const extractedLater = llm.requests.slice(afterEpisode).filter((request) => request.name === 'note_facts');
+  assert.equal(extractedLater.length, 1);
+  assert.deepEqual(extractionInput(extractedLater[0]).map((note) => note.noteId), [record.notes[1].id]);
+  assert.ok(overview.facts.some((fact) => fact.id === medId));
+  assert.equal(overview.coverage.notesRead, 2);
+  const afterOverview = llm.requests.length;
+  // Even without the completed overview object, extraction can reuse its individual notes.
+  await buildEpisodeDraft(record, null, record.notes[1].episodeIds[0], { llm });
+  assert.equal(llm.requests.slice(afterOverview).filter((request) => request.name === 'note_facts').length, 0);
+  const cold = fakeLlm();
+  await buildProfile(record, { llm: cold });
+  assert.equal(cold.requests.filter((request) => request.name === 'note_facts').length, 2);
+  assert.equal(extractedLater.length, 1); // warm overview reads one batch instead of two
+  const afterCold = cold.requests.length;
+  await buildEpisodeDraft(record, null, '1-19556254', { llm: cold });
+  assert.equal(cold.requests.slice(afterCold).filter((request) => request.name === 'note_facts').length, 0);
 });

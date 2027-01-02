@@ -193,3 +193,19 @@ test('usage metering: daily quota skips to the fallback model and per-profile co
   assert.ok(usage.models[0].cooldownUntil);
   assert.ok(Date.parse(usage.resetsAt) > Date.now());
 });
+
+test('concurrent generation scopes meter their own calls and tokens while sharing the paced cache', async () => {
+  const llm = createLlm({ apiKey: 'fake', models: ['primary'], minIntervalMs: 0,
+    fetchImpl: async () => new Response(JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 2 },
+      choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] })) });
+  const episode = llm.scope();
+  const overview = llm.scope();
+  await Promise.all([episode.json(args), overview.json({ ...args, prompt: 'overview' }), episode.json(args)]);
+  assert.equal(episode.stats().calls, 1);
+  assert.equal(overview.stats().calls, 1);
+  assert.equal(episode.stats().inputTokens, 10);
+  assert.equal(overview.stats().outputTokens, 2);
+  assert.equal(episode.stats().byName.sample.calls, 1);
+  assert.equal(llm.stats().calls, 2);
+  assert.equal(episode.cacheIdentity, overview.cacheIdentity);
+});

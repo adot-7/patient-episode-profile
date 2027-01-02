@@ -204,3 +204,32 @@ Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests:
 - Linking diagnoses to medicines uses AI drug knowledge; links are labelled, and it
   occasionally misses one (e.g. verapamil → hypertension on PAT200005).
 - Large patients load in about 30 s from cold (50+ paged API calls plus AI calls).
+
+## Round 8: Nothing runs until clicked (2027-01-02)
+
+- Opening a patient, including embedded mode, loads reconciled EHR sections,
+  deterministic findings and connections without AI. The profile route accepts
+  `{ "ai": false }`; unrequested AI has a neutral state, not a service-failure notice.
+  An existing cached AI overview is returned immediately.
+- **Generate overview** explicitly starts the existing async pipeline. Refresh
+  re-reads the EHR; it regenerates an overview only after AI was requested for it.
+- **Generate clinical course for this episode** reads only that Episode's notes,
+  reconciles against the full structured record, and scopes the clinical map,
+  connections and narrative to the Episode and relevant safety context. Conflict
+  Sources in other Episodes remain accessible. An existing AI profile supplies
+  reusable facts for a cheaper narrative-only run.
+- Verified note extractions are cached individually using note ID, a text hash,
+  and the extraction prompt version. The memory cache holds at most 500 notes
+  per AI client with six-hour expiry. Changed text invalidates the entry; incomplete
+  oversized notes are never cached. Quote checks and UTF-16 offsets are unchanged.
+- Episode and overview jobs can progress together, sharing the existing AI pacing.
+  Their usage totals stay separate. Switching between Episode and Overview retains
+  in-flight progress and completed Episode results; elapsed time, cooldown notices,
+  source checks, and the usage footer remain available.
+- Offline checks cover zero AI calls on open, cached overview reopening, scoped
+  extraction and cross-Episode conflicts, cache reuse/invalidation/eviction,
+  concurrent jobs and usage, and both generation buttons. The Express integration
+  test uses in-process requests, without opening a network listener.
+
+Validation: 167 tests passed across 16 test files; `npm run build` succeeded.
+All checks used local fixtures and fakes; no external services were called.

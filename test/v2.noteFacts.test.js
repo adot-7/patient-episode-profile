@@ -110,3 +110,43 @@ test('keeps prior verified extraction batches when a later batch fails', async (
     return true;
   });
 });
+
+test('per-note cache invalidates on text changes and refreshes source metadata without changing verified quotes', async () => {
+  const llm = fakeLlm({ note_facts: { facts: [medicationFact] } });
+  const record = { notes: [structuredClone(fixture.notes[0])] };
+  await extractNoteFacts(record, llm);
+  record.notes[0].episodeIds = ['new-episode'];
+  record.notes[0].dateTime = '2027-01-02T09:00:00';
+  const cached = await extractNoteFacts(record, llm);
+  assert.equal(llm.requests.length, 1);
+  assert.deepEqual(cached.facts[0].episodeIds, ['new-episode']);
+  assert.equal(cached.facts[0].date, '2027-01-02');
+  assert.equal(cached.facts[0].source.quote, medicationFact.quote);
+  record.notes[0].text = `Updated: ${record.notes[0].text}`;
+  const changed = await extractNoteFacts(record, llm);
+  assert.equal(llm.requests.length, 2);
+  assert.equal(changed.facts[0].quoteStart, cached.facts[0].quoteStart + 9);
+  assert.equal(changed.facts[0].source.quote, medicationFact.quote);
+  assert.match(llm.requests[0].cacheKey, /note-facts-v2\.3/);
+});
+
+test('per-note cache is bounded and does not cache an unfinished oversized note', async () => {
+  const llm = fakeLlm({ note_facts: { facts: [] } });
+  const notes = Array.from({ length: 501 }, (_, index) => ({ ...fixture.notes[0], id: `bounded:${index}`, text: 'An empty clinical note.' }));
+  await extractNoteFacts({ notes }, llm);
+  const before = llm.requests.length;
+  await extractNoteFacts({ notes: [notes[500]] }, llm);
+  assert.equal(llm.requests.length, before);
+  await extractNoteFacts({ notes: [notes[0]] }, llm);
+  assert.equal(llm.requests.length, before + 1);
+
+  let calls = 0;
+  const split = fakeLlm({ note_facts: () => {
+    if (++calls === 2) throw new Error('second chunk failed');
+    return { facts: [medicationFact] };
+  } });
+  const record = { notes: [{ ...fixture.notes[0], text: fixture.notes[0].text + ' '.repeat(65000) }] };
+  await assert.rejects(extractNoteFacts(record, split), /second chunk/);
+  await extractNoteFacts(record, split);
+  assert.equal(split.requests.length, 4);
+});

@@ -38,7 +38,9 @@ test('large fixture supports all rows, patient/episode sources, and episode-scop
     for (const finding of profile.findings) {
       const scoped = filterFinding(finding, episode.id, index);
       if (!scoped) continue;
-      assert.ok(scoped.factIds.every((id) => inEpisode(index.get(id), episode.id)));
+      assert.ok(scoped.factIds.some((id) => inEpisode(index.get(id), episode.id)));
+      assert.ok(scoped.factIds.every((id) => index.has(id)));
+      if (scoped.kind !== 'pending-orders') assert.deepEqual(scoped.factIds, finding.factIds);
       if (scoped.kind === 'pending-orders') assert.equal(findingTitle(scoped, index), `${scoped.factIds.length} orders not yet released (medications, labs, imaging)`);
     }
   }

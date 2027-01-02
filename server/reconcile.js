@@ -19,7 +19,7 @@ const ingredientSchema = { type: 'object', additionalProperties: false, required
 
 export function createIngredientLookup(llm) {
   const cache = new Map();
-  return async (names) => {
+  return async (names, client = llm) => {
     if (!llm) return new Map();
     const unique = [...new Set(names.filter(Boolean))].sort();
     if (!unique.length) return new Map();
@@ -31,7 +31,7 @@ export function createIngredientLookup(llm) {
     for (let start = 0; start < unique.length; start += 60) {
       const chunk = unique.slice(start, start + 60);
       const chunkKey = JSON.stringify(chunk);
-      const output = await llm.json({ name: 'ingredient_lookup', schema: ingredientSchema, maxTokens: 6000,
+      const output = await client.json({ name: 'ingredient_lookup', schema: ingredientSchema, maxTokens: 6000,
         system: 'Map drug names to generic active ingredients using model knowledge. Return an empty generic when uncertain or when the name is not a drug (e.g. a lab test, food, or device). Copy each input name exactly. This mapping is model knowledge, not a clinical fact.',
         prompt: chunkKey, cacheKey: `ingredient-lookup-v2.2:${chunkKey}` });
       if (!Array.isArray(output?.items)) throw new Error('Ingredient lookup returned no items array.');

@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
-export function createSummaryJobs() {
+export function createSummaryJobs({ concurrency = 1 } = {}) {
   const jobs = new Map();
   const queue = [];
-  let active = false;
+  let active = 0;
   const prune = () => {
     for (const [id, job] of jobs) if (job.finishedAt && Date.now() - job.finishedAt > 600000) jobs.delete(id);
   };
   const pump = () => {
-    if (active || !queue.length) return;
-    active = true;
+    if (active >= concurrency || !queue.length) return;
+    active += 1;
     const { job, task } = queue.shift();
     job.status = 'running';
+    queueMicrotask(pump);
     Promise.resolve().then(() => task((progress) => {
       if (job.canceled) throw Object.assign(new Error('Summary preparation canceled.'), { name: 'AbortError' });
       job.progress = progress;
@@ -24,7 +25,7 @@ export function createSummaryJobs() {
       if (job.canceled) return;
       job.status = 'failed';
       job.error = error.message || 'Summary preparation failed.';
-    }).finally(() => { job.finishedAt = Date.now(); active = false; pump(); });
+    }).finally(() => { job.finishedAt = Date.now(); active -= 1; pump(); });
   };
   return {
     start(key, task) {

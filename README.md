@@ -19,7 +19,13 @@ For a demonstration, use [the demo script](docs/demo-script.md) and
 
 ## How it works
 
-The server runs five stages:
+Opening a patient loads the EHR record and deterministic reconciliation without
+starting AI. The overview's **Generate overview** button starts the full pipeline;
+an Episode's **Generate clinical course for this episode** button reads only that
+Episode's notes. A cached AI overview appears immediately when reopening a patient.
+Overview and Episode generation can run independently at the same time.
+
+The server runs five stages when AI is requested:
 
 1. **Record.** Fetch demographics, visit discovery, chart sections, and note
    bodies into a `PatientRecord`. Normalize dates, deduplicate source records,
@@ -46,7 +52,8 @@ The server runs five stages:
    failures individually and expose the removed text and reason for review.
    Episode course drafts use the same verification on episode-scoped facts.
 
-When the Gemini key is absent or extraction fails, the profile reports a
+An unrequested AI overview has `ai.requested: false`, a null narrative, and no
+unavailability warning. When AI is requested and the Gemini key is absent or extraction fails, the profile reports a
 `records-only` mode. Successfully verified earlier batches can survive a later
 failure. Later-stage failures produce a `partial` profile with warnings rather
 than silently claiming complete analysis.
@@ -169,14 +176,28 @@ Paths below are relative to `APP_BASE_PATH`:
 | --- | --- | --- |
 | GET | `/api/health` | Service status, revision, configured models, Sansys host, key-configured boolean |
 | GET | `/api/patients/:dfn/record` | Normalized chart without AI; `?fresh=true` bypasses cached responses |
-| POST | `/api/patients/:dfn/profile` | Reconciled profile and cited narrative |
-| POST | `/api/patients/:dfn/episodes/:episodeId/draft` | Cited narrative scoped to one episode |
+| POST | `/api/patients/:dfn/profile` | `{ "ai": false }`: records-only profile or cached AI overview; otherwise generate AI overview |
+| POST | `/api/patients/:dfn/episodes/:episodeId/draft` | Episode profile: narrative, facts, sections, findings, links, clinicalMap, AI usage and coverage |
 | GET | `/api/summary-jobs/:id` | Progress, result, or failure of an asynchronous generation job |
 
 POST requests accept `{ "async": true }` to return HTTP 202 with a job ID.
 Profile requests also accept `{ "fresh": true }` to refresh source data.
+On open, send `{ "ai": false }`: it never starts AI, even with `async: true`.
+It returns a cached completed AI overview if available, otherwise reconciles the
+record with no AI. `{ "ai": false, "fresh": true }` always returns fresh records
+without AI; an explicit `{ "async": true }` generates the overview. The frontend's
+Refresh action regenerates AI only if the displayed overview previously requested it.
 Without `async`, the POST returns the completed result directly.
-Jobs and recent profiles are held in process memory and are lost on restart.
+Episode generation reuses an existing AI profile's facts when available; otherwise
+it extracts only notes assigned to that Episode, reconciles against the full
+structured record, and scopes later stages to the Episode and relevant safety
+context. Supporting Sources from other Episodes remain available for conflicts.
+Verified note extractions are cached per AI client by note ID, SHA-256 of text,
+and extraction prompt version (500 notes, six-hour expiry, least recently used
+entries evicted first). Changing a note's text invalidates its extraction;
+incomplete oversized notes are never cached. Overview and Episode runs share these
+facts regardless of batch boundaries. Jobs, note facts and recent profiles are held
+in process memory and are lost on restart.
 Health reports configuration without probing Sansys or sending patient data.
 The built UI and SPA routes are served under the same application prefix.
 
@@ -221,7 +242,7 @@ access controls. See [deployment notes](DEPLOYMENT.md) for Docker and subpaths.
 - `server/patientRecord.js`, `sansysClient.js`: chart normalization and retrieval.
 - `server/llm.js`, `noteFacts.js`: Gemini requests and quote-verified extraction.
 - `server/reconcile.js`, `salience.js`: reconciled sections, findings, fact selection.
-- `server/connections.js`, `narrative.js`, `profile.js`: relationships, clinical course and predictive risks.
+- `server/connections.js`, `narrative.js`, `profile.js`, `episodeScope.js`: relationships, clinical course and predictive risks.
 - `server/summaryJobs.js`: asynchronous progress and transient results.
 - `client/src/main.jsx`, `client/src/v2/`: React application and evidence views.
 - `test/v2.*`, `test/ui.*`, environment/job tests: offline verification.

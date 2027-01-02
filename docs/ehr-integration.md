@@ -114,7 +114,7 @@ patientRecord.js  reads Sansys and builds one normalized patient record
 sansysClient.js   HTTP client for the Sansys read API (retries, timeouts)
 llm.js            Gemini client: fallbacks, free-tier limits, usage counts
 noteFacts.js  reconcile.js  clinicalMap.js  connections.js  narrative.js
-salience.js   summaryJobs.js
+salience.js   summaryJobs.js   episodeScope.js
 ```
 
 Do **not** copy `index.js` (standalone server start) or `environment.js` (loads
@@ -232,10 +232,29 @@ HTTP 4xx/5xx status. The backend only reads from Sansys and never writes to it.
 |---|---|---|
 | `GET /health` | Service status, AI model in use | instant |
 | `GET /patients/:dfn/record` | The structured record only (no AI): episodes, allergies, diagnoses, medications, orders, vitals, notes | 1–40 s (first load), then cached |
-| `POST /patients/:dfn/profile` | The full AI profile | 5–40 s, run as a job |
+| `POST /patients/:dfn/profile` | `{ "ai": false }`: reconciled EHR records or cached overview; `{ "async": true }`: generate AI overview | EHR retrieval on open; AI only on click |
 | `POST /patients/:dfn/episodes/:episodeId/draft` | Clinical course for one episode | 3–15 s, run as a job |
 | `GET /summary-jobs/:jobId` | Progress or result of a job | instant |
 | `GET /usage` | Today's Gemini use per model against the free-tier limits | instant |
+
+On open (including embedded mode), send `{ "ai": false }` to the profile route.
+This returns a completed cached AI overview if one exists; otherwise it returns
+records-only sections, findings and deterministic connections, `narrative: null`,
+and `ai.requested: false` with no failure notice. Selecting an Episode starts no AI.
+**Generate overview** and **Generate clinical course for this episode** start
+separate async jobs; switching views keeps their progress and results available.
+Refresh re-reads the EHR and regenerates an overview only when AI was previously
+requested for it. Add `fresh: true` to `ai: false` for a records-only refresh.
+
+The Episode draft result now has the same envelope as a profile: `narrative`,
+`facts`, `sections`, `findings`, `links`, `clinicalMap`, `coverage` and `ai`.
+Consumers must read `result.narrative` rather than `result.headline`. Without a
+cached AI profile, only that Episode's notes are extracted. Full structured data
+still participates in reconciliation; conflict Sources from other Episodes remain
+available. Verified note facts are shared between Episode and overview runs in a
+bounded per-note cache (ID + text hash + extraction prompt version; 500 notes,
+six-hour expiry). Two generation jobs may progress together; AI calls remain paced
+by the shared client. Each result's usage counts only its own AI calls.
 
 ### How a job works
 
@@ -265,7 +284,7 @@ the frontend shows "generate again". `api.js` already implements all of this.
   links:       [ connections between facts, each with a basis ],
   narrative:   { headline, story[], risks[], removed[] },  // each sentence: { text, factIds[] }
   clinicalMap: { diagnoses[] (with treatments), allergies[] (with exposures) },
-  ai:          { provider, model, calls, usage, cooldowns?, stale? },
+  ai:          { requested, mode, provider, model, calls, usage, cooldowns?, stale? },
   coverage:    { notesRead, factsExtracted, factsRejected, … },
   generatedAt: ISO time
 }
@@ -285,9 +304,11 @@ The full contract, with every field, is in `docs/v2-design.md`.
 | `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api`. On the EHR server this can be the internal address of the same API. |
 | `PORT` | `3002` (option B only; with option A the EHR's own port is used) |
 
-Cost per patient: 5–7 Gemini calls (about 5k tokens for a small record, about 32k for a
-large one), plus 1 call per episode clinical course. Results are cached for a few
-minutes, so reopening the same patient costs nothing.
+Opening a patient makes zero AI calls. An explicitly generated overview typically
+uses 5–7 Gemini calls before caching. An Episode run reads only its own notes and
+runs the scoped stages, or uses one narrative call when an AI profile already
+exists. Cached note facts reduce later extraction calls in either direction;
+reopening a cached overview costs no AI calls.
 
 ## 7. Patient data and privacy
 
@@ -302,11 +323,12 @@ minutes, so reopening the same patient costs nothing.
 
 - [ ] Dashboard → "Patient Profile" opens the profile for the patient already selected, without typing an ID.
 - [ ] With an admission selected, the profile opens on that episode; the "Overview" item shows all episodes.
-- [ ] Progress steps advance, and the page fills in within about 40 s for PAT123456.
+- [ ] Opening a patient shows EHR records without starting AI; the two generation buttons start their respective jobs.
+- [ ] Progress steps and elapsed time appear after generation is requested; Episode and overview jobs work independently.
 - [ ] Clicking a source number or chip opens the source panel with the record entry or note quote.
 - [ ] "Refresh from EHR" re-reads Sansys (e.g. after a new note is added).
 - [ ] `GET /api/patient-profile/health` shows `"geminiKeyConfigured": true`.
-- [ ] If Gemini is unavailable, the profile still shows EHR records with an amber notice; the rest of the EHR is unaffected.
+- [ ] An unrequested AI overview shows a neutral explanation. If requested AI fails, EHR records remain visible with an amber notice; the rest of the EHR is unaffected.
 - [ ] No EHR styles changed outside the profile (check the dashboard and orders pages).
 - [ ] The browser network tab shows calls only to `/api/patient-profile/...`, never to Google.
 
