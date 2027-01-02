@@ -181,9 +181,9 @@ test('administration facts attach dose history to medicine rows and support stro
   const result = reconcile(record);
   assert.equal(result.sections.medications.length, 1);
   const history = result.sections.medications[0].administrations[0];
-  assert.deepEqual(history.counts, { given: 2, refused: 2, held: 2, unknown: 0 });
+  assert.deepEqual(history.counts, { given: 2, infusing: 0, completed: 0, stopped: 0, refused: 2, held: 2, unknown: 0, administered: 2 });
   assert.equal(history.lastGiven, '2026-06-16T09:00:00');
-  assert.equal(history.source.endpoint, '/reports/medication-administration/coversheet');
+  assert.equal(history.source.endpoint, '/coversheet/reports/medication-administration');
   const conflict = result.findings.find((finding) => finding.kind === 'allergy-medication-conflict');
   assert.equal(conflict.severity, 'high'); assert.match(conflict.title, /administered/); assert.ok(conflict.factIds.includes(history.id));
   assert.equal(result.findings.find((finding) => finding.kind === 'repeated-refusals-holds').severity, 'medium');

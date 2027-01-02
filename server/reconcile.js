@@ -1,4 +1,5 @@
 import { nonBcmaFacts } from './nonBcma.js';
+import { administrationSummary } from './medAdministration.js';
 import { pastProblem } from './diagnosisStatus.js';
 const SYNONYMS = new Map([
   ['acetaminophen', 'paracetamol'], ['pcm', 'paracetamol'], ['dolo', 'paracetamol'],
@@ -72,10 +73,10 @@ function structuredFacts(record, ingredients) {
   })));
   const administrations = (record.medicationAdministrations || []).map((item) => ({ ...item,
     category: 'medication', kind: 'medication', administration: true, detail: [item.dosage,
-      `Given ${item.counts.given} · refused ${item.counts.refused} · held ${item.counts.held}`,
-      item.lastGiven ? `last given ${item.lastGiven}` : ''].filter(Boolean).join(' · '),
+      administrationSummary(item.counts),
+      item.lastGiven ? `last given ${item.lastGiven.replace('T', ' ').replace(/:00$/, '')}` : ''].filter(Boolean).join(' · '),
     date: (item.lastGiven || item.lastDate || '').slice(0, 10), dateTime: item.lastGiven || item.lastDate,
-    status: item.counts.given ? 'given' : item.counts.held ? 'held' : 'refused',
+    status: item.counts.administered ? 'given' : item.counts.held ? 'held' : item.counts.refused ? 'refused' : item.counts.stopped ? 'stopped' : 'reported',
   }));
   return [patient, ...episodes, ...results, ...administrations].concat(groups.flatMap(([, kind, items]) => (items || []).map((item) => {
     const name = item.name || item.allergen || '';
@@ -193,14 +194,14 @@ export function reconcile(record, noteFacts = [], { ingredients = new Map() } = 
   const allergyKeys = [...new Set(allergies.map(keyOf).filter(Boolean))];
   for (const key of allergyKeys) {
     const reactions = allergies.filter((fact) => keyOf(fact) === key);
-    const drugs = medications.filter((fact) => keyOf(fact) === key && (!fact.administration || fact.counts.given > 0) && !['denied', 'not_given'].includes(fact.status.toLowerCase()));
+    const drugs = medications.filter((fact) => keyOf(fact) === key && (!fact.administration || fact.counts.administered > 0) && !['denied', 'not_given'].includes(fact.status.toLowerCase()));
     if (!drugs.length) continue;
     const events = [...drugs, ...reactions].sort((a, b) =>
       (a.date || '9999').localeCompare(b.date || '9999')
       || (a.noteDateTime || a.date || '').localeCompare(b.noteDateTime || b.date || '')
       || (a.category === 'allergy') - (b.category === 'allergy') || a.id.localeCompare(b.id));
     const unsignedOnly = drugs.every((fact) => !isNote(fact) && !fact.administration && /^(UNRELEASED|PENDING)$/i.test(fact.status));
-    const administered = drugs.some((fact) => fact.administration && fact.counts.given > 0);
+    const administered = drugs.some((fact) => fact.administration && fact.counts.administered > 0);
     finding(unsignedOnly ? 'allergy-unsigned-order' : 'allergy-medication-conflict', unsignedOnly ? 'medium' : 'high', key,
       unsignedOnly ? `${key}: unsigned order matches recorded allergy — not released, not given`
         : administered ? `${key}: administered despite a recorded allergy` : `${key}: medication and allergy both documented`,
@@ -233,8 +234,13 @@ export function reconcile(record, noteFacts = [], { ingredients = new Map() } = 
     }
   }
   for (const fact of medications.filter((item) => item.administration)) {
-    if (fact.counts.refused >= 2 || fact.counts.held >= 2) finding('repeated-refusals-holds', 'medium', keyOf(fact),
-      `${fact.name}: repeated refusals or holds`, `${fact.counts.refused} refused · ${fact.counts.held} held; review the administration report.`, [fact]);
+    if (fact.counts.refused >= 2 || fact.counts.held >= 2) {
+      const missed = [fact.counts.refused && `refused ${fact.counts.refused} ${fact.counts.refused === 1 ? 'time' : 'times'}`,
+        fact.counts.held && `held ${fact.counts.held} ${fact.counts.held === 1 ? 'time' : 'times'}`].filter(Boolean).join(' and ');
+      // Subject is the full medicine name: an ingredient key can be a bare number ("5 MONO 40MG" → "5").
+      finding('repeated-refusals-holds', 'medium', String(fact.name).trim().toLowerCase(),
+        `${fact.name}: ${missed}`, `${missed.replace(/^./, (first) => first.toUpperCase())} in the medication administration report.`, [fact]);
+    }
   }
   const pending = facts.filter((fact) => !isNote(fact) && ['medication', 'lab_order', 'rad_order'].includes(fact.category)
     && ['UNRELEASED', 'PENDING'].includes(fact.status.toUpperCase()));

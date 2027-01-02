@@ -339,7 +339,7 @@ current disease. These deterministic behaviors run before either AI button.
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.6-flash` (used when the first is busy or out of quota) |
 | `GEMINI_LIMITS` | Free-tier limits per model, `model=perMinute/tokensPerMinute/perDay`, e.g. `gemini-3.5-flash-lite=15/250000/500` |
 | `GEMINI_TIMEOUT_MS` | `60000` |
-| `SANSYS_MED_ADMIN_PATH` | Optional BCMA report path, default `/reports/medication-administration/coversheet`. The live route is not confirmed; HTTP 404 is recorded as unavailable without an error banner. |
+| `SANSYS_MED_ADMIN_PATH` | BCMA administration report path, default `/coversheet/reports/medication-administration` (confirmed live). HTTP 404 is recorded as unavailable without an error banner. |
 | `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api`. On the EHR server this can be the internal address of the same API. |
 | `PORT` | `3002` (option B only; with option A the EHR's own port is used) |
 

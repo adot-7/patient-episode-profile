@@ -512,8 +512,8 @@ test('results group by report and flag report ranges; medication rows show Non-B
   const record = { episodes: [], notes: [{ id: 'note:1', noteIen: '1', title: 'Medication Administration Record (Non-BCMA)', text: '1 | INJ SULBACTAM 3GRAM IV | 16/06/26 AT 9 AM', episodeIds: [] }],
     medications: [], labResults: [{ id: 'lab-result:test', panel: 'Blood count', date: '2026-06-16', episodeIds: [], source: { type: 'endpoint', endpoint: '/lab/report-view/:dfn/:accession', recordId: 'TEST' },
       tests: [{ name: 'Hemoglobin', value: '10.8', unit: 'g/dL', range: '13-17', flag: 'low' }, { name: 'Platelets', value: '250', unit: '10^9/L', range: '150-450', flag: 'normal' }] }],
-    medicationAdministrations: [{ id: 'med-admin:1', name: 'Sulbactam', counts: { given: 5, refused: 1, held: 1 }, lastGiven: '2026-06-16T09:00:00', episodeIds: [], source: { type: 'endpoint', endpoint: '/reports/medication-administration/coversheet', recordId: '1' } }],
-    coverage: { perEndpoint: { '/reports/medication-administration/coversheet': { ok: true, available: false, rows: 0 } } } };
+    medicationAdministrations: [{ id: 'med-admin:1', name: 'Sulbactam', counts: { given: 5, refused: 1, held: 1 }, lastGiven: '2026-06-16T09:00:00', episodeIds: [], source: { type: 'endpoint', endpoint: '/coversheet/reports/medication-administration', recordId: '1' } }],
+    coverage: { perEndpoint: { '/coversheet/reports/medication-administration': { ok: true, available: false, rows: 0 } } } };
   const profile = { record, ...reconcile(record) };
   const markup = render(Sections, { view: sectionView(profile.sections, record), record, profile, ...common(profile) });
   assert.match(markup, /Given without an order \(Non-BCMA record\)/);

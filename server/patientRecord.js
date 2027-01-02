@@ -45,6 +45,28 @@ function dateTime(value) {
   return `${date}T${String(hour).padStart(2, '0')}:${time[2]}:${time[3] || '00'}`;
 }
 
+// Sansys lists the same note under several visits (one ICU patient: two episodes each listed ~485 of
+// 606 notes). Keep only the listed episodes whose time window holds the note: an inpatient episode
+// runs from its start until the next inpatient episode starts later. Undated notes keep every listing.
+export function narrowNoteEpisodes(noteDateTime, listedIds, episodes) {
+  if (!noteDateTime || listedIds.length < 2) return [...listedIds].sort();
+  const inpatientStarts = [...new Set(episodes.filter((episode) => episode.visitType === 'inpatient' && episode.startDateTime)
+    .map((episode) => episode.startDateTime))].sort();
+  const inWindow = (episode) => {
+    if (!episode.startDateTime || episode.startDateTime > noteDateTime) return false;
+    if (episode.visitType !== 'inpatient') return episode.startDate === noteDateTime.slice(0, 10);
+    const next = inpatientStarts.find((start) => start > episode.startDateTime);
+    return !next || noteDateTime < next;
+  };
+  const listed = episodes.filter((episode) => listedIds.includes(episode.id));
+  const matching = listed.filter(inWindow);
+  if (matching.length) return matching.map((episode) => episode.id).sort();
+  // Outside every listed window (e.g. written after a later admission began): the latest listed episode that had started.
+  const started = listed.filter((episode) => episode.startDateTime && episode.startDateTime <= noteDateTime)
+    .sort((a, b) => b.startDateTime.localeCompare(a.startDateTime));
+  return started.length ? [started[0].id] : [...listedIds].sort();
+}
+
 export function assignEpisodeIds(date, episodes) {
   if (!date) return [];
   const candidates = episodes.filter((episode) => episode.startDate && episode.startDate <= date)
@@ -330,6 +352,7 @@ export async function fetchPatientRecord(dfn, { fresh = false, onProgress = () =
         }
       }));
       record.notes = [...headers.values()].sort((a, b) => a.id.localeCompare(b.id));
+      for (const note of record.notes) note.episodeIds = narrowNoteEpisodes(note.dateTime || note.date, note.episodeIds, episodes);
       perEndpoint[ENDPOINT.notes].rows = headers.size;
       record.coverage.notes.headers = headers.size;
       let cursor = 0, completed = 0;

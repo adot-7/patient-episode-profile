@@ -59,11 +59,30 @@ test('administration grid cells parse into given, refused and held events with d
       rows: [[1, 'CALAPTIN SR 120MG TAB', 'No instructions', 'G - 09:00<br>G - 21:00', 'G - 09:00<br>R - 21:00', 'H - 09:00'], [2, 'EMPTY', '', '', '', '']] } };
   };
   const [row, ...rest] = await fetchAdministrationHistory('PAT123456', get, { fromDate: '2026-06-01', toDate: '2026-06-19', assign: helpers.assign });
-  assert.deepEqual(body, ['POST', '/reports/medication-administration/coversheet', { from_date: '2026-06-01', to_date: '2026-06-19', dfn: 'PAT123456' }]);
+  assert.deepEqual(body, ['POST', '/coversheet/reports/medication-administration', { from_date: '2026-06-01', to_date: '2026-06-19', dfn: 'PAT123456' }]);
   assert.equal(rest.length, 0);
   assert.equal(row.name, 'CALAPTIN SR 120MG TAB');
   assert.equal(row.dosage, '');
-  assert.deepEqual(row.counts, { given: 3, refused: 1, held: 1, unknown: 0 });
+  assert.deepEqual(row.counts, { given: 3, infusing: 0, completed: 0, stopped: 0, refused: 1, held: 1, unknown: 0, administered: 3 });
   assert.equal(row.lastGiven, '2026-06-16T09:00:00');
   assert.deepEqual(row.episodeIds, ['1-9013']);
+});
+
+test('live report words: GIVEN/REFUSED/HELD/INFUSING/COMPLETED/STOPPED, dashes and repeated entries', async () => {
+  const { normalizeAdministrationReport, administrationSummary } = await import('../server/medAdministration.js');
+  const raw = { success: true, data: { report_name: 'Medication Administration History Log',
+    columns: ['Sr.No.', 'Medication Name', 'Dosage', '15/06/2026', '16/06/2026', '17/06/2026'],
+    rows: [[1, 'DRUG A TAB ', 'No instructions', 'GIVEN - 14:30', 'GIVEN - 02:30<br>GIVEN - 14:30', 'REFUSED - 02:30<br>HELD - 14:30'],
+      [2, 'SALINE INJ ', '', 'INFUSING - 17:12<br>INFUSING - 17:12', 'COMPLETED - 16:48', 'STOPPED - 09:00'],
+      [3, 'PATCH ', '', '-', '-', '-']] } };
+  const [drug, saline, ...rest] = normalizeAdministrationReport(raw, { assign: () => ['1-1'] });
+  assert.equal(rest.length, 0);
+  assert.equal(drug.name, 'DRUG A TAB');
+  assert.equal(drug.counts.given, 3); assert.equal(drug.counts.refused, 1); assert.equal(drug.counts.held, 1);
+  assert.equal(drug.lastGiven, '2026-06-16T14:30:00');
+  assert.equal(saline.counts.infusing, 1);
+  assert.equal(saline.counts.administered, 1);
+  assert.equal(saline.lastGiven, '2026-06-15T17:12:00');
+  assert.equal(administrationSummary(saline.counts), 'Infusion started 1 · infusion completed 1 · stopped 1');
+  assert.equal(administrationSummary(drug.counts), 'Given 3 · refused 1 · held 1');
 });

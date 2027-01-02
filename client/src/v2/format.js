@@ -131,7 +131,7 @@ export function sortMedications(rows = []) {
 
 export function sourceName(endpoint = '') {
   if (endpoint.includes('demographics')) return 'Patient demographics';
-  const names = [['/lab/report-view', 'Lab report'], ['/lab/results-list', 'Lab reports'], ['/reports/medication-administration', 'Medication administration report'], ['/med/list', 'Medication orders'], ['/allergies/', 'Allergy list'], ['/diagnosis/dash/list', 'Diagnoses'], ['/problems/dash-list', 'Problem list'], ['/vitals/', 'Vitals'], ['/chiefcomplaint/', 'Chief complaints'], ['/lab/list', 'Lab orders'], ['/rad/cpoe-list', 'Imaging orders']];
+  const names = [['/lab/report-view', 'Lab report'], ['/lab/results-list', 'Lab reports'], ['medication-administration', 'Medication administration report'], ['/med/list', 'Medication orders'], ['/allergies/', 'Allergy list'], ['/diagnosis/dash/list', 'Diagnoses'], ['/problems/dash-list', 'Problem list'], ['/vitals/', 'Vitals'], ['/chiefcomplaint/', 'Chief complaints'], ['/lab/list', 'Lab orders'], ['/rad/cpoe-list', 'Imaging orders']];
   return names.find(([path]) => endpoint.includes(path))?.[1] || 'EHR record';
 }
 
@@ -161,4 +161,12 @@ export function uiText(value = '') {
     .replace(/\bmodel\b/gi, 'AI').replace(/\bchart\b/gi, 'record')
     .replace(/\bvisits?\b/gi, (word) => /s$/i.test(word) ? 'Episodes' : 'Episode')
     .replace(/\bhandover\b/gi, 'clinical course').replace(/\bpending\b/gi, 'Not released');
+}
+
+// Mirrors server/medAdministration.js administrationSummary: nonzero counts only.
+export function administrationSummary(counts = {}) {
+  const labels = [['given', 'Given'], ['infusing', 'infusion started'], ['completed', 'infusion completed'], ['stopped', 'stopped'],
+    ['refused', 'refused'], ['held', 'held'], ['unknown', 'other']];
+  const parts = labels.filter(([key]) => counts[key] > 0).map(([key, label]) => `${label} ${counts[key]}`);
+  return parts.length ? parts.join(' · ').replace(/^./, (first) => first.toUpperCase()) : 'No doses recorded';
 }

@@ -187,7 +187,7 @@ preserves environment variables supplied by the host.
 | `GEMINI_TIMEOUT_MS` | `180000` | Timeout for each Gemini request |
 | `GEMINI_REASONING_EFFORT` | `low` | Reasoning effort sent to Gemini |
 | `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api` | Sansys API base URL |
-| `SANSYS_MED_ADMIN_PATH` | `/reports/medication-administration/coversheet` | Optional BCMA administration report path; HTTP 404 marks it unavailable without a warning |
+| `SANSYS_MED_ADMIN_PATH` | `/coversheet/reports/medication-administration` | Optional BCMA administration report path; HTTP 404 marks it unavailable without a warning |
 | `SANSYS_TIMEOUT_MS` | `30000` | Timeout for each Sansys request attempt |
 | `APP_BASE_PATH` | `/` | UI and API mount path; use the same value at build and runtime |
 | `PORT` | `3002` | Express port and Vite API proxy target port |

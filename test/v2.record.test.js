@@ -19,7 +19,7 @@ function fixtureFetch(input, options = {}) {
   calls.push(call);
   const path = url.pathname;
   if (path.startsWith('/lab/results-list/')) return response({ data: [] });
-  if (path === '/reports/medication-administration/coversheet') return response({ data: { columns: [], rows: [] } });
+  if (path === '/coversheet/reports/medication-administration') return response({ data: { columns: [], rows: [] } });
   const dfn = body.dfn || body.patient_dfn || path.match(/PAT\d+/)?.[0];
   if (path === '/diagnosis/dash/list' && body.visit_id === '') return response(fixture(`${dfn}.discovery`));
   if (path.startsWith('/patientHome/')) return response(fixture(`${dfn}.demo`));
@@ -472,4 +472,23 @@ test('record sanitizes Non-BCMA staff rows and author before returning sources; 
   assert.equal(record.notes[0].author, ''); assert.equal(record.notes[0].nonBcma, true);
   assert.equal(record.notes[1].text, 'Awake & alert\nPulse | 72');
   assert.doesNotMatch(JSON.stringify(record.notes), /STAFF|B000000|<table|<td/);
+});
+
+test('a note listed under overlapping visits keeps only the episode whose dates contain it', async () => {
+  const { narrowNoteEpisodes } = await import('../server/patientRecord.js');
+  const episodes = [
+    { id: '1-4', visitType: 'inpatient', startDate: '2026-05-27', startDateTime: '2026-05-27T10:00:00' },
+    { id: '1-10', visitType: 'inpatient', startDate: '2026-06-03', startDateTime: '2026-06-03T20:58:00' },
+    { id: '1-11', visitType: 'inpatient', startDate: '2026-06-03', startDateTime: '2026-06-03T20:58:00' },
+    { id: '1-14', visitType: 'inpatient', startDate: '2026-06-22', startDateTime: '2026-06-22T14:37:00' },
+    { id: '2-15', visitType: 'outpatient', startDate: '2026-06-22', startDateTime: '2026-06-22T14:37:00' },
+  ];
+  const all = ['1-4', '1-10', '1-11', '1-14'];
+  assert.deepEqual(narrowNoteEpisodes('2026-05-28T09:00:00', all, episodes), ['1-4']);
+  assert.deepEqual(narrowNoteEpisodes('2026-06-10T09:00:00', all, episodes), ['1-10', '1-11']);
+  assert.deepEqual(narrowNoteEpisodes('2026-06-24T09:00:00', all, episodes), ['1-14']);
+  assert.deepEqual(narrowNoteEpisodes('2026-06-24T09:00:00', ['1-4', '1-10'], episodes), ['1-10']);
+  assert.deepEqual(narrowNoteEpisodes('', all, episodes), [...all].sort());
+  assert.deepEqual(narrowNoteEpisodes('2026-06-10T09:00:00', ['1-10'], episodes), ['1-10']);
+  assert.deepEqual(narrowNoteEpisodes('2026-06-22T16:00:00', ['1-14', '2-15'], episodes), ['1-14', '2-15']);
 });

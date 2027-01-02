@@ -296,10 +296,16 @@ push was made, and `.env` was not changed.
 - PAT200005 with real Gemini: Episode clinical course 5 AI calls (4.7k input
   tokens, 21 s); the overview afterwards needed only 2 calls because the notes were
   already read. Paracetamol given then allergy is still caught.
-- The medication administration endpoint returned 404 at every path tried; waiting
-  for the exact URL.
+- Medication administration report confirmed at `POST /coversheet/reports/medication-administration`
+  (about 1.5 s). The live report writes words, not letters: GIVEN, REFUSED, HELD,
+  INFUSING, COMPLETED, STOPPED, and "-" for nothing; identical entries repeat. The
+  parser reads all of them, de-duplicates, and counts an infusion start as a dose.
+  PAT123456: 9 medicines, e.g. docetaxel "infusion started 6 · completed 2 · stopped 1";
+  two medicines held twice each now show as "held 2 times" cards.
 
-Known limitation found: Sansys lists the same notes under overlapping visits
-(the large ICU patient: Episodes 10 and 11 each list ~485 of 606 notes; 14 and 17 list the same
-219). "Generate for this episode" on such an episode still reads hundreds of notes.
-Scoping an episode's notes by date would fix it.
+Overlapping visits fixed: Sansys lists the same notes under several visits (the
+large ICU patient: Episodes 10 and 11 each listed ~485 of 606 notes; 14 and 17 the
+same 219). A note now keeps only the listed episode whose time window contains it
+(an inpatient episode runs until the next inpatient episode starts). Result: no
+note sits in two episodes; Episode 10 went from 487 notes to 6, and "Generate for
+this episode" reads only that stay's notes.
