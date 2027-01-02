@@ -41,7 +41,7 @@ test('large fixture supports all rows, patient/episode sources, and episode-scop
       assert.ok(scoped.factIds.some((id) => inEpisode(index.get(id), episode.id)));
       assert.ok(scoped.factIds.every((id) => index.has(id)));
       if (scoped.kind !== 'pending-orders') assert.deepEqual(scoped.factIds, finding.factIds);
-      if (scoped.kind === 'pending-orders') assert.equal(findingTitle(scoped, index), `${scoped.factIds.length} orders not yet released (medications, labs, imaging)`);
+      if (scoped.kind === 'pending-orders') assert.equal(findingTitle(scoped, index), `${scoped.factIds.length} orders not signed by a doctor yet (not released)`);
     }
   }
   assert.equal(inEpisode({ episodeIds: [] }, profile.record.episodes[0].id), false);

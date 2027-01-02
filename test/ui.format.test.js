@@ -16,7 +16,7 @@ test('finding titles humanise each supported kind from cited facts', () => {
   assert.equal(title('medication-not-on-orders', ['med']), 'Paracetamol given per a note has no matching medication order');
   assert.equal(title('order-status-mismatch', ['order', 'held']), 'Metformin order is active but a note says it was held');
   assert.equal(title('diagnosis-not-coded', ['dx']), 'Typhoid meningitis appears in a note but is not a coded diagnosis');
-  assert.equal(title('pending-orders', ['order', 'med']), '2 orders not yet released (medications, labs, imaging)');
+  assert.equal(title('pending-orders', ['order', 'med']), '2 orders not signed by a doctor yet (not released)');
 });
 
 test('fact labels distinguish medication details and note actions from order status', () => {
@@ -25,7 +25,7 @@ test('fact labels distinguish medication details and note actions from order sta
   assert.equal(factLabel({ ...note, status: 'HELD' }), 'Paracetamol 1000mg · held');
   assert.equal(factLabel({ ...note, detail: '500mg' }), 'Paracetamol 500mg · given');
   assert.equal(factLabel({ ...note, status: 'ACTIVE', source: { type: 'endpoint' } }), 'Paracetamol 1000mg · ACTIVE');
-  assert.equal(factLabel({ ...note, status: 'UNRELEASED', source: { type: 'endpoint' } }), 'Paracetamol 1000mg · Not released');
+  assert.equal(factLabel({ ...note, status: 'UNRELEASED', source: { type: 'endpoint' } }), 'Paracetamol 1000mg · Not released · not signed by a doctor');
   assert.equal(factLabel({ kind: 'medication', name: 'PARACETAMOL', sig: '500mg PO', status: 'given', origin: 'note' }), 'Paracetamol 500mg PO · given');
   assert.equal(factLabel({ ...note, status: '', detail: '' }), 'Paracetamol');
 });
@@ -117,7 +117,7 @@ test('AI IDs are readable names in footers, usage and cooldowns', async () => {
   assert.equal(prettifyModelId('models/gemini-2.5-flash'), 'Gemini 2.5 Flash');
   assert.equal(prettifyModelId('Gemini 3.5 Flash Lite'), 'Gemini 3.5 Flash Lite');
   assert.equal(prettifyModelId(), 'Not available');
-  assert.equal(statusLabel('PENDING', 'note'), 'Not released');
+  assert.equal(statusLabel('PENDING', 'note'), 'Not released · not signed by a doctor');
   assert.equal(uiText('model knowledge; chart evidence; outpatient visit'), 'AI drug knowledge; record evidence; outpatient Episode');
 });
 

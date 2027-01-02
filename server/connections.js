@@ -1,3 +1,4 @@
+import { pastProblem } from './diagnosisStatus.js';
 import { findQuote } from './noteFacts.js';
 import { compactFact, resolveFactId, salientFacts } from './salience.js';
 
@@ -46,6 +47,7 @@ export async function findConnections(facts, findings, llm, { notesById = new Ma
   try {
     output = await llm.json({ name: 'connections', schema: CONNECTIONS_SCHEMA, maxTokens: 3000,
       system: [
+        'Inactive diagnoses are not current; removed problem rows must be ignored. Do not create links that treat an inactive or removed problem as current. Not released orders are unsigned and were not given.',
         'You connect facts from one patient\'s chart so a doctor taking over care sees how they relate: which medication was given for which diagnosis, which drug preceded a reaction, which result followed which treatment.',
         'Use only the supplied fact IDs. Each link: from → to, a relation, a basis, a rationale of at most 160 characters written for a clinician, and a quote.',
         'basis "stated": the chart text itself says so; quote must be copied exactly from the note quote of one of the two facts.',
@@ -69,7 +71,7 @@ export async function findConnections(facts, findings, llm, { notesById = new Ma
     }
     const from = factMap.get(candidate?.from);
     const to = factMap.get(candidate?.to);
-    if (!from || !to || from.id === to.id || !RELATIONS.includes(candidate.relation)
+    if (!from || !to || pastProblem(from) || pastProblem(to) || from.id === to.id || !RELATIONS.includes(candidate.relation)
       || !['stated', 'temporal', 'inferred'].includes(candidate.basis) || typeof candidate.rationale !== 'string'
       || candidate.rationale.length > 160 || typeof candidate.quote !== 'string') {
       dropped += 1;

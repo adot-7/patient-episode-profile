@@ -197,7 +197,7 @@ Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests:
 
 ## Known limitations (say these up front)
 
-- Lab result values are not shown yet (the endpoints exist; see Round 6). Outpatient visits return no notes.
+- Lab result values are now shown (Round 8). Outpatient visits return no notes; the live BCMA report route is still unconfirmed.
 - Some lab orders arrive through the medication API, so a few appear as medicines.
 - Free-tier quota is per Google project and shared with anything else using that project;
   the app only counts its own calls, and the usage counter resets when the Render instance restarts.
@@ -205,7 +205,7 @@ Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests:
   occasionally misses one (e.g. verapamil → hypertension on PAT200005).
 - Large patients load in about 30 s from cold (50+ paged API calls plus AI calls).
 
-## Round 8: Nothing runs until clicked (2027-01-02)
+## Round 8: Click-only AI and real-record clinical status (2027-01-02)
 
 - Opening a patient, including embedded mode, loads reconciled EHR sections,
   deterministic findings and connections without AI. The profile route accepts
@@ -233,3 +233,73 @@ Timeline height for PAT123456 went from about 2,500 px to about 1,000 px. Tests:
 
 Validation: 167 tests passed across 16 test files; `npm run build` succeeded.
 All checks used local fixtures and fakes; no external services were called.
+
+### Real-record follow-up: medicines, problem status and measured results
+
+Stakeholder checks found **9–15 Non-BCMA notes** per patient, **136 of 606 notes
+containing HTML**, and about **330k tokens of notes for one patient**. HTML cleanup
+cut text by about **40%** in those real-data checks. These are stakeholder/live-data
+observations supplied for this round, not measurements from the offline tests.
+
+- All note HTML now becomes plain text lines before quotes are verified. Tables
+  retain one line per row with ` | ` between cells; empty rows disappear, entities
+  decode and whitespace collapses. Highlight offsets target this cleaned text.
+- Non-BCMA emergency-administration tables are fully parsed in code, including
+  day-first two/four-digit years and AM/PM times. Each drug is a given medication
+  fact with its exact drug-cell quote. Staff signature rows and author are removed;
+  these notes make zero AI extraction calls. Given medicines and single timeline
+  events appear on open. Matching orders suppress the absent-order finding.
+- Not released orders are unsigned and not given. An allergy match involving only
+  unsigned orders is a medium review, explicitly allowing that the doctor may have
+  deliberately left it unsigned because of the allergy. Given/active conflicts
+  remain high; actual BCMA doses use the stronger word “administered”.
+- Diagnoses aggregate ACTIVE ahead of INACTIVE ahead of REMOVED while preserving
+  every row's status. Inactive / past is muted, removed groups start collapsed,
+  and neither becomes a current Episode diagnosis. Removed rows never support AI
+  analysis; prompts and sentence/risk/connection checks prevent past problems
+  from turning into current clinical risks or findings.
+- Completed lab reports are wired into the record with endpoint coverage. Every
+  measured test becomes a sourced fact. Results & history groups panels by
+  specimen date, flags values using the report's own range, and shows ranges.
+  Abnormal results reach connections, clinical course and predictive analysis;
+  no deterministic diagnostic interpretation is invented.
+- Optional BCMA history posts earliest Episode → today. The path is configurable
+  with `SANSYS_MED_ADMIN_PATH`; its default route is still unconfirmed. A 404 is
+  “not available on this server”, recorded in coverage without an error banner.
+  Given/refused/held counts and last dose time attach to medication rows instead
+  of a grid. Given doses matching allergies raise high findings; repeated refusals
+  or holds (at least two) raise medium reviews. History is cited AI input.
+- Click-only generation, Episode scope, source inspection, usage reporting and
+  embedded `.pep-root` styles remain covered by the offline suite. New fixtures
+  use synthetic staff placeholders only. No network services were called.
+
+Follow-up validation: **186 tests passed across 18 test files on Node 20.20.2**;
+`node --test test/*.test.js`, `npm run build`, and `git diff --check` succeeded.
+The case total was also checked by running each test file directly. All checks
+used local fakes and fixtures; no external services were called. No commit or
+push was made, and `.env` was not changed.
+
+### Checked against live Sansys (a large ICU patient, PAT123456, PAT200005)
+
+- Large ICU patient: all 13 Non-BCMA doses (ketamine, fentanyl infusions, Lantus, KCl,
+  polymyxin, sulbactam, acetylcysteine) parsed with their stated times, no AI call.
+  Zero HTML tags and zero staff-signature lines left in 606 notes.
+- Staff names inside clinical text ("AS PER DR … ORDER", "Consultant: DR …") and
+  employee IDs (B0xxxxx) are now replaced with "[name]" / "[staff ID]" in every
+  note before it reaches the AI or the screen (617 replacements on that patient).
+- Non-BCMA doses without an order now form one "Medicines given without an order"
+  card listing every dose, instead of one card per drug (8 cards → 1). Each dose
+  is assigned to the episode it was given in, not every visit that lists the note.
+- PAT123456: 7 lab reports read; the CBC shows Hb 10.8, PCV, MCH, MCHC and
+  lymphocytes low and RDW high against the report's own ranges. 8 inactive and 5
+  removed problems now sit in "Inactive / past" and a collapsed "Removed" group.
+- PAT200005 with real Gemini: Episode clinical course 5 AI calls (4.7k input
+  tokens, 21 s); the overview afterwards needed only 2 calls because the notes were
+  already read. Paracetamol given then allergy is still caught.
+- The medication administration endpoint returned 404 at every path tried; waiting
+  for the exact URL.
+
+Known limitation found: Sansys lists the same notes under overlapping visits
+(the large ICU patient: Episodes 10 and 11 each list ~485 of 606 notes; 14 and 17 list the same
+219). "Generate for this episode" on such an episode still reads hundreds of notes.
+Scoping an episode's notes by date would fix it.

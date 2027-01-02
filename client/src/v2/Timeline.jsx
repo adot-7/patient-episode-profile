@@ -71,8 +71,8 @@ export default function Timeline({ record, profile, view, episodeId, factsById =
   const datedVitals = useMemo(() => scopedVitals.filter((row) => range && inRange(timelineTime(row.dateTime || row.date), range)), [scopedVitals, range]);
   const groups = useMemo(() => groupVitals(datedVitals), [datedVitals]);
   const inspectorGroups = useMemo(() => groupVitals(scopedVitals), [scopedVitals]);
-  const events = useMemo(() => [...factsById.values()].filter((fact) => (fact.source?.type === 'note' || fact.origin === 'note') && ['allergy', 'reaction', 'assessment', 'score', 'symptom'].includes(fact.category || fact.kind)
-    && (!scopeId || fact.episodeIds?.includes(scopeId)) && range && inRange(timelineTime(fact.date || fact.dateTime), range)), [factsById, scopeId, range]);
+  const events = useMemo(() => [...factsById.values()].filter((fact) => ((fact.source?.type === 'note' || fact.origin === 'note') && ['allergy', 'reaction', 'assessment', 'score', 'symptom'].includes(fact.category || fact.kind) || fact.category === 'lab_result' && fact.reportId)
+    && (!scopeId || fact.episodeIds?.includes(scopeId)) && range && inRange(timelineTime(fact.dateTime || fact.date), range)).filter((fact, index, items) => !fact.reportId || items.findIndex((item) => item.reportId === fact.reportId) === index), [factsById, scopeId, range]);
   const datedMeds = medications.filter((med) => med.segments.some((segment) => Number.isFinite(segment.start)));
   const undatedMeds = medications.filter((med) => !datedMeds.includes(med));
   const diagnosisRows = diagnosisTreatmentRows(diagnoses, medications);
@@ -104,7 +104,7 @@ export default function Timeline({ record, profile, view, episodeId, factsById =
       const barWidth = Math.max(7, clipX(segment.end) - clipX(segment.start));
       const barTop = top + track * 7;
       return <g key={`${med.key}-${segment.id}-${index}`} {...activate(() => onSource(segment.id))} aria-label={`${label}, ${status}, ${dateLabel(segment.start)} to ${dateLabel(segment.end)}. View source.`} className={`timeline-clickable ${statusClass} ${segment.note ? 'med-note' : ''}`}>
-        <rect x={clipX(segment.start)} y={barTop} width={barWidth} height="8" rx="1" style={notReleased ? { fill: `url(#${svgId}-not-released)` } : undefined} />
+        {segment.singleEvent ? <circle cx={clipX(segment.start)} cy={barTop + 4} r="4" /> : <rect x={clipX(segment.start)} y={barTop} width={barWidth} height="8" rx="1" style={notReleased ? { fill: `url(#${svgId}-not-released)` } : undefined} />}
         {barWidth > label.length * 4.5 + 12 && <text x={clipX(segment.start) + 4} y={barTop + 7} className="med-bar-label">{label}</text>}
         <title>{`${label} · ${status} · ${dateLabel(segment.start)}–${dateLabel(segment.end)}${segment.note ? ' · Note only' : ''} · Source`}</title>
       </g>;
@@ -125,7 +125,7 @@ export default function Timeline({ record, profile, view, episodeId, factsById =
           <defs><pattern id={`${svgId}-not-released`} width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#f2f4f7" /><path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#aab4c0" strokeWidth="1" /></pattern><clipPath id={`${svgId}-plot`}><rect x="150" y="0" width={width - 162} height={height} /></clipPath><clipPath id={`${svgId}-labels`}><rect width="142" height={height} /></clipPath></defs>
           {groupBand('Episodes', episodeHeader, problemHeader, 20)}
           {groupBand('Problems & treatment', problemHeader, eventHeader, 22)}
-          {groupBand('Events from notes', eventHeader, vitalHeader, 20)}
+          {groupBand('Note events & results', eventHeader, vitalHeader, 20)}
           {groupBand('Vitals', vitalHeader, height - 18, 56)}
           {[0, .25, .5, .75, 1].map((fraction) => { const time = range.start + (range.end - range.start) * fraction; return <g key={fraction}><line x1={x(time)} x2={x(time)} y1="27" y2={height - 24} className="timeline-grid" /><text x={x(time)} y="16" textAnchor={fraction === 0 ? 'start' : fraction === 1 ? 'end' : 'middle'} className="lane-meta">{dateLabel(time).replace(/ \d{4}$/, '')}</text></g>; })}
           {plottedEpisodes.map((episode) => <g key={episode.id} {...activate(() => chooseRange(episode.id))} aria-label={`Select E${episode.number} range`} className="timeline-clickable">{episode.visitType === 'inpatient' ? <rect x={clipX(episode.span.start)} y={episodeTop + 2} width={Math.max(3, clipX(episode.span.end) - clipX(episode.span.start))} height="16" className="episode-band" /> : <line x1={clipX(episode.span.start)} x2={clipX(episode.span.start)} y1={episodeTop} y2={episodeTop + 20} className="episode-marker" />}<text x={Math.min(width - 28, clipX(episode.span.start) + 5)} y={episodeTop + 14} className="lane-meta">E{episode.number}</text><title>{`E${episode.number} · ${episode.visitType === 'inpatient' ? 'Inpatient' : 'Outpatient'} · ${dateLabel(episode.span.start)}–${dateLabel(episode.span.end)} · Select range`}</title></g>)}
@@ -139,8 +139,8 @@ export default function Timeline({ record, profile, view, episodeId, factsById =
           <g {...activate(() => setShowOther(!showOther))} aria-expanded={showOther} aria-label={`Other medicines (${otherMeds.length})`} className="timeline-clickable"><text x="8" y={otherTop + 14} className="lane-toggle">{showOther ? '▾' : '▸'} Other medicines ({otherMeds.length})</text></g>
           {!showOther && medicineBars(otherMeds, otherTop)}
           {showOther && otherMeds.map((med, index) => <g key={med.key}><text x="8" y={otherTop + 22 + index * 22 + 14} className="lane-meta" clipPath={`url(#${svgId}-labels)`}>{truncateLabel(clinicalName(med.name), 22)}<title>{clinicalName(med.name)}</title></text>{medicineBars([med], otherTop + 22 + index * 22)}</g>)}
-          {events.map((event) => { const category = event.category || event.kind; return <circle key={event.id} cx={x(timelineTime(event.date || event.dateTime))} cy={eventTop + 10} r="4" className={`note-event ${['allergy', 'reaction'].includes(category) ? 'event-allergy' : ['assessment', 'score'].includes(category) ? 'event-assessment' : 'event-symptom'}`} {...activate(() => onSource(event.id))} aria-label={`${event.name}: ${event.detail || ''}. View source.`}><title>{`${event.name} · ${event.detail || ''} · ${formatDate(event.date || event.dateTime)}`}</title></circle>; })}
-          {!events.length && <text x="160" y={eventTop + 14} className="lane-meta">No dated note events returned</text>}
+          {events.map((event) => { const category = event.category || event.kind; return <circle key={event.id} cx={x(timelineTime(event.dateTime || event.date))} cy={eventTop + 10} r="4" className={`note-event ${(['allergy', 'reaction'].includes(category) || category === 'lab_result' && ['high', 'low'].includes(event.flag)) ? 'event-allergy' : ['assessment', 'score'].includes(category) ? 'event-assessment' : 'event-symptom'}`} {...activate(() => onSource(event.id))} aria-label={`${event.name}: ${event.detail || ''}. View source.`}><title>{`${event.name} · ${event.detail || ''} · ${formatDate(event.date || event.dateTime)}`}</title></circle>; })}
+          {!events.length && <text x="160" y={eventTop + 14} className="lane-meta">No dated note events or results returned</text>}
           {groups.charts.map((group, index) => <VitalLane key={group.key} group={group} top={vitalTop + index * 56} width={width} x={x} range={range} onSource={onSource} />)}
           {hover && <line x1={x(hover.time)} x2={x(hover.time)} y1="23" y2={height - 20} className="timeline-crosshair" />}
           <text x="150" y={height - 3} className="lane-meta">{dateLabel(range.start)}</text><text x={width - 12} y={height - 3} textAnchor="end" className="lane-meta">{dateLabel(range.end)}</text>
@@ -151,7 +151,7 @@ export default function Timeline({ record, profile, view, episodeId, factsById =
       <LaneTable title="Episodes" rows={plottedEpisodes.map((episode) => [`E${episode.number}`, `${dateLabel(episode.span.start)}–${dateLabel(episode.span.end)}`, episode.visitType === 'inpatient' ? 'Inpatient' : 'Outpatient'])} />
       <LaneTable title="Diagnoses" rows={diagnoses.map((dx) => [clinicalName(dx.name), formatDate(dx.firstDate), dx.primary ? 'Primary' : ''])} />
       {medications.map((med) => <LaneTable key={med.key} title={`Medication: ${med.name}`} rows={med.segments.map((segment) => [med.name, `${dateLabel(segment.start)}–${dateLabel(segment.end)}`, `${statusLabel(segment.status)}${segment.note ? ' · Note only' : ''}${med.diagnoses.length ? ` · for ${med.diagnoses.map(withoutCodes).join(', ')}` : ''}`])} />)}
-      <LaneTable title="Events from notes" rows={events.map((event) => [event.name, formatDate(event.date || event.dateTime), event.detail])} />
+      <LaneTable title="Note events & results" rows={events.map((event) => [event.name, formatDate(event.date || event.dateTime), event.detail])} />
       {groups.charts.map((group) => <LaneTable key={group.key} title={clinicalName(group.key)} rows={group.rows.map((row) => [row.name, formatDateTime(row.dateTime || row.date), `${row.value} ${row.unit}`])} />)}
     </>}
     {!groups.charts.length && <p className="empty-state">No vital readings returned for this view.</p>}

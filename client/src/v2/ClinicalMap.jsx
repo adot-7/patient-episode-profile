@@ -15,18 +15,24 @@ export function DiagnosisMap({ rows, episodeId, episodes = [], findings = [], ri
   const ordered = diagnosisRows(rows, episodeId);
   const common = { factsById, onSource };
   if (!ordered.length) return <p className="empty-state">No diagnosis entries returned for this view.</p>;
-  return <><div className="diagnosis-map">{(all ? ordered : ordered.slice(0, 12)).map((row) => <details className="problem-row" key={row.id}>
-    <summary><strong>{clinicalName(row.name)}</strong>{row.primary && <span className="badge neutral">Primary</span>}{row.noteOnly && <span className="note-tag">Note only</span>}
+  const active = ordered.filter((row) => row.status === 'active');
+  const inactive = ordered.filter((row) => row.status === 'inactive');
+  const removed = ordered.filter((row) => row.status === 'removed');
+  const renderRows = (items) => <div className="diagnosis-map">{items.map((row) => <details className={row.status !== 'active' ? 'problem-row past-diagnosis' : 'problem-row'} key={row.id}>
+    <summary><strong>{clinicalName(row.name)}</strong><span className="badge neutral">{row.status === 'inactive' ? 'Inactive' : row.status === 'removed' ? 'Removed' : 'Active'}</span>{row.status === 'active' && (row.primary || row.isPrimary) && <span className="badge neutral">Primary</span>}{row.noteOnly && <span className="note-tag">Note only</span>}
       <span className="muted problem-count">{plural(row.treatments?.length || 0, 'medication')} · {plural(row.noteFactIds?.length || 0, 'note mention')}</span>
     </summary>
-    <div className="problem-detail"><div className="problem-recorded"><span className="problem-dates muted">{dateSpan(row.firstDate, row.lastDate)}</span><span className="episode-chips">{(row.episodeIds || []).map((id) => { const ep = episodes.find((item) => item.id === id); return ep && <span key={id} className="badge neutral">E{ep.number}</span>; })}</span></div><h3>Treated with</h3>{row.treatments?.length ? <ul className="treatment-list">{row.treatments.map((med, index) => <li key={med.medKey || index} className={med.sameEpisode === false ? 'other-episode' : ''}>
+    <div className="problem-detail"><div className="problem-recorded"><span className="problem-dates muted">{dateSpan(row.firstDate, row.lastDate)}</span><span className="episode-chips">{(row.episodeIds || []).map((id) => { const ep = episodes.find((item) => item.id === id); return ep && <span key={id} className="badge neutral">E{ep.number}</span>; })}</span></div><h3>Recorded entries</h3><ul className="diagnosis-entries">{(row.entries || []).flatMap((entry) => entry.id === row.id && row.factIds?.length ? row.factIds.map((id) => factsById.get(id) || entry) : [entry]).map((entry) => <li key={entry.id}>{clinicalName(entry.name)} · <Status status={entry.status} /><SourceChips ids={[entry.id]} {...common} /></li>)}</ul><h3>Treated with</h3>{row.treatments?.length ? <ul className="treatment-list">{row.treatments.map((med, index) => <li key={med.medKey || index} className={med.sameEpisode === false ? 'other-episode' : ''}>
       <div className="treatment-heading"><strong>{clinicalName(med.name)}</strong>{(med.statuses || []).map((status) => <Status key={status} status={status} origin={med.origin} />)}{med.sameEpisode === false && <span>(other episode)</span>}</div>
       <p className="muted">{dateSpan(med.firstDate, med.lastDate)} · <span className="basis-tag">{med.basis === 'stated' ? 'Stated in note' : 'Typical use · not stated in record'}</span></p><SourceChips ids={med.factIds} {...common} />
     </li>)}</ul> : <p className="muted">No linked medication found in the record.</p>}
       <h3>In notes</h3><p className="muted">{plural(row.noteFactIds?.length || 0, 'note mention')}</p><SourceChips ids={(row.noteFactIds || []).slice(0, 2)} {...common} />
-      <Badges row={row} findings={findings} risks={risks} /><SourceChips ids={row.factIds} {...common} />
+      {row.status === 'active' && <Badges row={row} findings={findings} risks={risks} />}<SourceChips ids={row.factIds} {...common} />
     </div>
-  </details>)}</div>{ordered.length > 12 && <button type="button" className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${ordered.length}`}</button>}</>;
+  </details>)}</div>;
+  return <>{renderRows(all ? active : active.slice(0, 12))}{active.length > 12 && <button type="button" className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${active.length}`}</button>}
+    {!!inactive.length && <div className="inactive-diagnoses"><h3>Inactive / past</h3><p className="muted">Recorded as no longer active</p>{renderRows(inactive)}</div>}
+    {!!removed.length && <details className="removed-diagnoses"><summary>Removed from problem list ({removed.length})</summary><p className="muted">Removed entries may have been entered in error.</p>{renderRows(removed)}</details>}</>;
 }
 
 export function AllergyMap({ rows = [], episodeId, factsById, onSource, findings = [] }) {

@@ -3,13 +3,14 @@
 export function scopeToEpisode({ facts = [], findings = [], sections = {}, links = [] }, episodeId) {
   if (!episodeId) return { facts, findings, sections, links };
   const episodeFacts = new Set(facts.filter((fact) => fact.episodeIds?.includes(episodeId)).map((fact) => fact.id));
-  const contextKinds = new Set(['allergy-medication-conflict', 'allergy-cross-reactivity', 'order-status-mismatch',
-    'diagnosis-not-coded', 'medication-not-on-orders', 'allergy-not-on-list']);
+  const contextKinds = new Set(['allergy-medication-conflict', 'allergy-unsigned-order', 'allergy-cross-reactivity', 'order-status-mismatch',
+    'diagnosis-not-coded', 'medication-not-on-orders', 'given-without-order', 'allergy-not-on-list']);
   const scopedFindings = findings.flatMap((finding) => {
     if (!finding.factIds?.some((id) => episodeFacts.has(id))) return [];
-    if (!contextKinds.has(finding.kind) && finding.kind !== 'pending-orders'
+    if (!contextKinds.has(finding.kind) && !['pending-orders', 'given-without-order'].includes(finding.kind)
       && !finding.factIds.every((id) => episodeFacts.has(id))) return [];
-    return [{ ...finding, factIds: finding.kind === 'pending-orders'
+    // Grouped lists (unsigned orders, Non-BCMA doses) keep only this Episode's entries.
+    return [{ ...finding, factIds: ['pending-orders', 'given-without-order'].includes(finding.kind)
       ? finding.factIds.filter((id) => episodeFacts.has(id)) : finding.factIds }];
   });
   const keep = new Set([...episodeFacts, ...scopedFindings.flatMap((finding) => finding.factIds),

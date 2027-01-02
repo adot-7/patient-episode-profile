@@ -113,7 +113,8 @@ profile.js        the pipeline: record → note facts → findings → links →
 patientRecord.js  reads Sansys and builds one normalized patient record
 sansysClient.js   HTTP client for the Sansys read API (retries, timeouts)
 llm.js            Gemini client: fallbacks, free-tier limits, usage counts
-noteFacts.js  reconcile.js  clinicalMap.js  connections.js  narrative.js
+noteFacts.js  noteText.js  nonBcma.js  diagnosisStatus.js
+labResults.js  medAdministration.js  reconcile.js  clinicalMap.js  connections.js  narrative.js
 salience.js   summaryJobs.js   episodeScope.js
 ```
 
@@ -231,7 +232,7 @@ HTTP 4xx/5xx status. The backend only reads from Sansys and never writes to it.
 | Method & path | Purpose | Speed |
 |---|---|---|
 | `GET /health` | Service status, AI model in use | instant |
-| `GET /patients/:dfn/record` | The structured record only (no AI): episodes, allergies, diagnoses, medications, orders, vitals, notes | 1–40 s (first load), then cached |
+| `GET /patients/:dfn/record` | The structured record only (no AI): episodes, allergies, diagnoses, medications, orders, lab results, administration history, vitals, notes | 1–40 s (first load), then cached |
 | `POST /patients/:dfn/profile` | `{ "ai": false }`: reconciled EHR records or cached overview; `{ "async": true }`: generate AI overview | EHR retrieval on open; AI only on click |
 | `POST /patients/:dfn/episodes/:episodeId/draft` | Clinical course for one episode | 3–15 s, run as a job |
 | `GET /summary-jobs/:jobId` | Progress or result of a job | instant |
@@ -277,7 +278,7 @@ the frontend shows "generate again". `api.js` already implements all of this.
 
 ```text
 {
-  record:      { dfn, demographics, episodes[], allergies, diagnoses, medications, labOrders, radOrders, vitals, notes, coverage },
+  record:      { dfn, demographics, episodes[], allergies, diagnoses, medications, labOrders, labResults, medicationAdministrations, radOrders, vitals, notes, coverage },
   facts:       [ every fact with an id; record entries and verified note quotes ],
   sections:    { medications, allergies, diagnoses, presentation, procedures, results, plans, history },
   findings:    [ { id, kind, severity, subject, title, detail, factIds[] } ],   // "Needs attention"; plain code, not AI
@@ -292,6 +293,43 @@ the frontend shows "generate again". `api.js` already implements all of this.
 
 The full contract, with every field, is in `docs/v2-design.md`.
 
+### Record normalization and clinical status
+
+The record now includes `labResults[]` (completed reports with `tests[]`, panel,
+specimen date and report Source) and `medicationAdministrations[]` (per-medicine
+BCMA events, counts and `lastGiven`). Lab retrieval uses
+`GET /lab/results-list/:dfn` followed by
+`GET /lab/report-view/:dfn/:accession`; an empty report list is normal.
+Each test becomes a sourced `lab_result` fact. Flags come only from the report's
+range; the server makes no deterministic diagnostic interpretation. Results &
+history groups tests by report, and the timeline includes result markers.
+
+Administration retrieval posts `{ from_date, to_date, dfn }` from the earliest
+Episode start through today to `SANSYS_MED_ADMIN_PATH`. Preserve this optional
+route when copying the backend. A 404 produces `coverage.perEndpoint[path]`
+with `available: false`, `ok: true` and no error. Other failures retain normal
+coverage warnings. Counts and last dose attach to medication rows and are
+available to the clinical course; given doses matching an allergy raise a high
+finding, while repeated refusals or holds (at least two) raise a medium review.
+No administration grid is rendered.
+
+HTML note bodies become plain text lines before quote verification: one line per
+table row, cells separated by ` | `, decoded entities, no empty rows, collapsed
+whitespace. Quote offsets refer to this cleaned `note.text`. Non-BCMA medication
+tables are parsed without AI, retain exact drug-cell quotes, and are excluded
+from AI extraction. Their staff signature rows and author are removed from the
+returned note. They appear as given medicines, labelled “Given without an order
+(Non-BCMA record)”; a matching order suppresses the absent-order finding.
+
+UNRELEASED/PENDING medication orders mean “Not released · not signed by a doctor”
+and were not given. Allergy matches involving only these orders raise a medium
+unsigned-order review; given or active medicine conflicts remain high. Diagnosis
+groups prefer ACTIVE, then INACTIVE, then REMOVED, retaining individual row
+statuses. Inactive / past problems are labelled no longer active; removed groups
+start collapsed and cannot support analysis. AI prompts receive status, and
+sentence/risk and connection checks prevent past problems from being used as
+current disease. These deterministic behaviors run before either AI button.
+
 ## 6. Configuration (the backend `.env` only)
 
 | Variable | Value |
@@ -301,6 +339,7 @@ The full contract, with every field, is in `docs/v2-design.md`.
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.6-flash` (used when the first is busy or out of quota) |
 | `GEMINI_LIMITS` | Free-tier limits per model, `model=perMinute/tokensPerMinute/perDay`, e.g. `gemini-3.5-flash-lite=15/250000/500` |
 | `GEMINI_TIMEOUT_MS` | `60000` |
+| `SANSYS_MED_ADMIN_PATH` | Optional BCMA report path, default `/reports/medication-administration/coversheet`. The live route is not confirmed; HTTP 404 is recorded as unavailable without an error banner. |
 | `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api`. On the EHR server this can be the internal address of the same API. |
 | `PORT` | `3002` (option B only; with option A the EHR's own port is used) |
 

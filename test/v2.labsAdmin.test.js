@@ -18,7 +18,7 @@ test('lab ranges and flags follow the report range only', () => {
   assert.equal(flagResult('18.5', '11.5-14.5'), 'high');
   assert.equal(flagResult('15', '13-17'), 'normal');
   assert.equal(flagResult('Positive', 'Negative'), '');
-  assert.equal(flagResult('7.2 H', ''), 'high');
+  assert.equal(flagResult('7.2 H', ''), '');
 });
 
 test('lab results list then each report view, with encoded accessions and episode assignment', async () => {

@@ -265,7 +265,7 @@ test('crosshair includes held and not released medicines, linked diagnoses and s
   const result = medicationReadingsAt(meds, DAY / 2);
   assert.deepEqual(result.map((med) => med.key), ['a', 'b', 'c']);
   assert.deepEqual(result[0].diagnoses, ['Problem']);
-  assert.deepEqual(result[1].statuses, ['Not released']);
+  assert.deepEqual(result[1].statuses, ['Not released · not signed by a doctor']);
   assert.deepEqual(result[2].statuses, ['given · Note only']);
   assert.deepEqual(medicationReadingsAt(meds, DAY + 1), []);
 });

@@ -17,6 +17,7 @@ async function fetchJson(method, url, body) {
       });
       if (!response.ok) {
         const error = new Error(`Sansys ${method} ${new URL(url).pathname} returned HTTP ${response.status}.`);
+        error.upstreamStatus = response.status;
         error.retryable = response.status >= 500;
         throw error;
       }

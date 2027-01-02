@@ -1,3 +1,4 @@
+import { isNonBcma } from './noteText.js';
 import { createHash } from 'node:crypto';
 const VERSION = 'note-facts-v2.3';
 // Cache only fully extracted notes; batch boundaries differ between an Episode and an overview.
@@ -86,7 +87,7 @@ function batchNotes(notes) {
 }
 
 export async function extractNoteFacts(record, llm, { onProgress } = {}) {
-  const notes = (record.notes || []).filter((note) => note.text?.trim());
+  const notes = (record.notes || []).filter((note) => note.text?.trim() && !isNonBcma(note));
   const cacheIdentity = llm?.cacheIdentity || llm;
   if (llm && !noteCaches.has(cacheIdentity)) noteCaches.set(cacheIdentity, new Map());
   const cache = llm && noteCaches.get(cacheIdentity);

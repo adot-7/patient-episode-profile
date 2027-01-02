@@ -7,6 +7,7 @@ const text = (value) => value == null ? '' : String(value);
 const clean = (value) => text(value).replace(/\s+/g, ' ').trim();
 
 export const ADMIN_ENDPOINT = '/reports/medication-administration/coversheet';
+export const administrationPath = () => process.env.SANSYS_MED_ADMIN_PATH?.trim() || ADMIN_ENDPOINT;
 export const ADMIN_ACTIONS = { G: 'given', R: 'refused', H: 'held' };
 
 // "15/06/2026" → 2026-06-15 (the report writes day first).
@@ -27,7 +28,7 @@ export function parseAdministrationCell(cell) {
   });
 }
 
-export function normalizeAdministrationReport(raw, { assign }) {
+export function normalizeAdministrationReport(raw, { assign, path = ADMIN_ENDPOINT }) {
   const data = raw?.data || {};
   const columns = Array.isArray(data.columns) ? data.columns.map(clean) : [];
   const nameIndex = columns.findIndex((column) => /medication/i.test(column));
@@ -47,7 +48,7 @@ export function normalizeAdministrationReport(raw, { assign }) {
     const id = createHash('sha256').update(JSON.stringify([name, dosage])).digest('hex').slice(0, 20);
     result.push({
       id: `med-admin:${id}`, kind: 'med-admin', name, dosage: /^no instructions$/i.test(dosage) ? '' : dosage,
-      source: { type: 'endpoint', endpoint: ADMIN_ENDPOINT, recordId: name },
+      source: { type: 'endpoint', endpoint: path, recordId: name },
       episodeIds: [...new Set(events.flatMap((event) => assign(event.date)))].sort(),
       events, counts, firstDate: events[0]?.date || '', lastDate: events.at(-1)?.date || '',
       lastGiven: given.at(-1) || '',
@@ -56,8 +57,8 @@ export function normalizeAdministrationReport(raw, { assign }) {
   return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function fetchAdministrationHistory(dfn, get, { fromDate, toDate, assign }) {
+export async function fetchAdministrationHistory(dfn, get, { fromDate, toDate, assign, path = administrationPath() }) {
   if (!fromDate || !toDate) return [];
-  const raw = await get(ADMIN_ENDPOINT, 'POST', ADMIN_ENDPOINT, { from_date: fromDate, to_date: toDate, dfn });
-  return raw ? normalizeAdministrationReport(raw, { assign }) : [];
+  const raw = await get(path, 'POST', path, { from_date: fromDate, to_date: toDate, dfn });
+  return raw ? normalizeAdministrationReport(raw, { assign, path }) : [];
 }

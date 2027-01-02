@@ -16,7 +16,7 @@ export default function Findings({ findings = [], factsById, onSource, ready, lo
           {issue.detail && <p className="muted">{uiText(issue.detail)}</p>}
         </li>)}</ul>
       </article>)}
-      {!!info.length && <div className="info-findings"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span aria-hidden="true">{expanded ? '−' : '+'}</span>{orderCount} orders not yet released (medications, labs, imaging)<span className="muted">{expanded ? 'Hide' : 'View'}</span></button>
+      {!!info.length && <div className="info-findings"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span aria-hidden="true">{expanded ? '−' : '+'}</span>{orderCount} orders not signed by a doctor yet (not released)<span className="muted">{expanded ? 'Hide' : 'View'}</span></button>
         {expanded && <div>{info.map((finding) => <p className="muted" key={finding.id}>{uiText(finding.detail)}</p>)}<SourceChips ids={[...new Set(info.flatMap((finding) => finding.factIds || []))]} factsById={factsById} onSource={onSource} /></div>}
       </div>}
     </>}

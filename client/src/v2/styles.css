@@ -437,3 +437,10 @@
 @media (prefers-reduced-motion: reduce) { .pep-root .draft-spinner { animation: none; } }
 .pep-root .embedded-toolbar { display: flex; justify-content: flex-end; padding: 12px 32px 0; }
 .pep-embedded .pep-root .workspace { padding-top: 12px; }
+
+.pep-root .past-diagnosis { color: var(--muted, #667085); }
+.pep-root .inactive-diagnoses, .pep-root .removed-diagnoses { margin-top: 1.2rem; }
+.pep-root .diagnosis-entries li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.pep-root .lab-report { margin-bottom: 1.2rem; }
+.pep-root .lab-abnormal { background: #fff4f2; }
+.pep-root .administration-line, .pep-root .nonbcma-label { font-size: .8rem; margin: .35rem 0; }

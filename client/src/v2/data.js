@@ -4,7 +4,7 @@ export const inEpisode = (item, episodeId) => !episodeId || (item.episodeIds || 
 
 export function partitionMedications(rows = []) {
   return {
-    current: rows.filter((row) => ['note', 'both'].includes(row.origin) || ['ACTIVE', 'HOLD'].includes(String(row.status).toUpperCase())),
+    current: rows.filter((row) => ['note', 'both'].includes(row.origin) || row.administrations?.length || ['ACTIVE', 'HOLD'].includes(String(row.status).toUpperCase())),
     unreleased: rows.filter((row) => ['UNRELEASED', 'PENDING'].includes(String(row.status).toUpperCase())),
     all: rows,
   };
@@ -36,10 +36,11 @@ const findingIssues = {
   'allergy-cross-reactivity': 'Related drug given or ordered — possible cross-reactivity',
   'allergy-medication-conflict': 'Given despite a documented allergy',
   'medication-not-on-orders': 'Given per a note with no matching medication order',
+  'given-without-order': 'Emergency doses recorded in Non-BCMA notes with no matching medication order',
   'order-status-mismatch': 'Order still active, but a note says it was held or stopped',
   'diagnosis-not-coded': 'Diagnosis in a note but not coded',
 };
-export const findingIssue = (finding) => findingIssues[finding.kind] || finding.title;
+export const findingIssue = (finding) => /Non-BCMA|administered/i.test(finding.title) ? finding.title : findingIssues[finding.kind] || finding.title;
 
 export function groupFindings(findings = []) {
   const subjects = new Map();
@@ -47,7 +48,7 @@ export function groupFindings(findings = []) {
   const rank = (severity) => severity === 'high' ? 0 : 1;
   for (const finding of findings.filter((item) => item.severity !== 'info')) {
     const subject = String(finding.subject || finding.id?.split(':').slice(2).join(':') || finding.title || 'Record finding').trim().toLowerCase();
-    if (!subjects.has(subject)) subjects.set(subject, { subject, title: titleCase(subject), severity: finding.severity, issues: [] });
+    if (!subjects.has(subject)) subjects.set(subject, { subject, title: finding.kind === 'given-without-order' ? 'Medicines given without an order' : titleCase(subject), severity: finding.severity, issues: [] });
     const group = subjects.get(subject);
     if (rank(finding.severity) < rank(group.severity)) group.severity = finding.severity;
     group.issues.push(finding);
@@ -80,7 +81,7 @@ export function orderEpisodes(episodes = []) {
 }
 
 export function episodeBrief(record, episodeId) {
-  const diagnoses = (record?.diagnoses || []).filter((item) => inEpisode(item, episodeId));
+  const diagnoses = (record?.diagnoses || []).filter((item) => inEpisode(item, episodeId) && !/^(INACTIVE|REMOVED|RESOLVED|DENIED)$/i.test(item.status));
   const primary = diagnoses.filter((item) => item.isPrimary);
   const names = (primary.length ? primary : diagnoses.slice(0, 1)).map((item) => titleCase(withoutCodes(item.name)));
   const complaints = [...new Set((record?.complaints || []).filter((item) => inEpisode(item, episodeId))
@@ -104,14 +105,21 @@ export function episodeBrief(record, episodeId) {
 }
 
 export function sortDiagnoses(rows = []) {
-  const seen = new Set();
-  return [...rows].sort((a, b) => Number(!!b.isPrimary) - Number(!!a.isPrimary)
-    || String(b.date || b.startDate || b.dateTime || '').localeCompare(String(a.date || a.startDate || a.dateTime || '')))
-    .filter((item) => {
-      const name = withoutCodes(item.name).replace(/\s+/g, ' ').toLowerCase();
-      if (seen.has(name)) return false;
-      seen.add(name); return true;
-    });
+  const groups = new Map();
+  const rank = (row) => /^(REMOVED)$/i.test(row.status) ? 2 : /^(INACTIVE|RESOLVED|DENIED)$/i.test(row.status) ? 1 : 0;
+  const ordered = [...rows].sort((a, b) => rank(a) - rank(b) || Number(!!b.isPrimary) - Number(!!a.isPrimary)
+    || String(b.date || b.startDate || b.dateTime || '').localeCompare(String(a.date || a.startDate || a.dateTime || '')));
+  for (const item of ordered) {
+    const name = withoutCodes(item.name).replace(/\s+/g, ' ').toLowerCase();
+    const existing = groups.get(name);
+    const entries = item.entries || [{ id: item.id, name: item.name, status: item.status || 'ACTIVE' }];
+    if (!existing) groups.set(name, { ...item, entries: [...entries], factIds: [...(item.factIds || [item.id])] });
+    else {
+      existing.entries.push(...entries);
+      existing.factIds = [...new Set([...existing.factIds, ...(item.factIds || [item.id])])];
+    }
+  }
+  return [...groups.values()];
 }
 
 export function sectionView(sections = {}, record, episodeId) {
@@ -138,7 +146,7 @@ export function recordView(record) {
     diagnoses: [...(record.diagnoses || []), ...(record.problems || [])].map((item) => row(item, 'diagnosis')),
     allergies: (record.allergies?.items || []).map((item) => row(item, 'allergy')),
     presentation: (record.complaints || []).map((item) => row(item, 'symptom')),
-    procedures: [], plans: [], results: [], history: [],
+    procedures: [], plans: [], results: (record.labResults || []).flatMap((report) => report.tests.map((test, index) => row({ ...test, id: `${report.id}:test:${index}`, panel: report.panel, reportId: report.id, date: report.date, dateTime: report.dateTime, episodeIds: report.episodeIds, source: report.source }, 'lab_result'))), history: [],
   };
   const patient = { id: 'patient', category: 'patient', name: record.demographics?.name || 'Patient',
     ...record.demographics, source: { type: 'endpoint', endpoint: 'demographics', recordId: record.dfn },
@@ -162,6 +170,6 @@ export function makeFactIndex(record, profile) {
 export function filterFinding(finding, episodeId, factsById) {
   if (!episodeId) return finding;
   const factIds = (finding.factIds || []).filter((id) => inEpisode(factsById.get(id) || {}, episodeId));
-  return factIds.length ? { ...finding, factIds: finding.kind === 'pending-orders' ? factIds : finding.factIds } : null;
+  return factIds.length ? { ...finding, factIds: ['pending-orders', 'given-without-order'].includes(finding.kind) ? factIds : finding.factIds } : null;
 }
 

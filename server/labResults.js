@@ -25,13 +25,11 @@ export function parseRange(range) {
 
 // Flag only what the report's own range supports; no range means no flag.
 export function flagResult(value, range) {
-  const explicit = clean(value).match(/\b(H|L|HH|LL|High|Low)\b\*?$/i)?.[1];
-  if (explicit) return /^h/i.test(explicit) ? 'high' : 'low';
   const numeric = number(value);
   const { low, high } = parseRange(range);
   if (numeric == null || (low == null && high == null)) return '';
-  if (low != null && numeric < low) return 'low';
-  if (high != null && numeric > high) return 'high';
+  if (low != null && (numeric < low || numeric === low && /^>\s*[^=]/.test(clean(range)))) return 'low';
+  if (high != null && (numeric > high || numeric === high && /^<\s*[^=]/.test(clean(range)))) return 'high';
   return 'normal';
 }
 
@@ -60,6 +58,7 @@ export function normalizeLabReport(listRow, reportRaw, { parseDate, dateTime, as
 export async function fetchLabResults(dfn, get, helpers) {
   const enc = encodeURIComponent;
   const list = rows(await get(LAB_ENDPOINT.list, 'GET', `/lab/results-list/${enc(dfn)}`), 'results');
+  helpers.onList?.(list.length);
   const reports = [];
   let cursor = 0;
   const worker = async () => {

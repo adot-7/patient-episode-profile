@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { request } from './sansysClient.js';
+import { fetchLabResults, LAB_ENDPOINT } from './labResults.js';
+import { fetchAdministrationHistory, administrationPath } from './medAdministration.js';
+import { noteTextLines, isNonBcma, withoutStaffLines } from './noteText.js';
 
 const text = (value) => value == null ? '' : String(value);
 const clean = (value) => text(value).trim();
@@ -88,7 +91,11 @@ export function flattenNoteContent(content) {
     if ('question' in node) {
       const answer = clean(node.answer) || (Array.isArray(node.selected_options) ? node.selected_options : [])
         .map((option) => typeof option === 'string' ? option : clean(option.option_label || option.name || option.label || option.option_name)).filter(Boolean).join(', ');
-      if (answer) lines.push(clean(node.question) ? `${clean(node.question)}: ${answer}` : answer);
+      if (answer) {
+        const question = noteTextLines(node.question).join(' ');
+        const answers = noteTextLines(answer);
+        if (answers.length) lines.push(...(question ? [`${question}: ${answers[0]}`, ...answers.slice(1)] : answers));
+      }
     }
     walk(node.questions);
     walk(node.children);
@@ -102,23 +109,28 @@ export function flattenNoteContent(content) {
 // recursively serialize metadata or patient_objects from the response.
 function addendumLines(value) {
   if (Array.isArray(value)) return value.flatMap(addendumLines);
-  if (typeof value === 'string') return clean(value) ? [clean(value)] : [];
+  if (typeof value === 'string') return clean(value) ? noteTextLines(value) : [];
   if (!value || typeof value !== 'object') return [];
   const lines = flattenNoteContent(value.content || value.questions || []);
   for (const key of ['text', 'addendum_text', 'addendum', 'body', 'answer', 'content']) {
-    if (typeof value[key] === 'string' && clean(value[key])) lines.push(clean(value[key]));
+    if (typeof value[key] === 'string' && clean(value[key])) lines.push(...noteTextLines(value[key]));
   }
   return [...new Set(lines)];
 }
 
 export async function fetchPatientRecord(dfn, { fresh = false, onProgress = () => {} } = {}) {
   dfn = text(dfn);
-  const perEndpoint = Object.fromEntries(Object.values(ENDPOINT).map((endpoint) => [endpoint, { ok: true, rows: 0, pages: 0, truncated: false, error: '' }]));
+  const adminPath = administrationPath();
+  const perEndpoint = Object.fromEntries([...Object.values(ENDPOINT), ...Object.values(LAB_ENDPOINT), adminPath].map((endpoint) => [endpoint, { ok: true, rows: 0, pages: 0, truncated: false, error: '' }]));
   const get = async (family, method, path, body) => {
     const coverage = perEndpoint[family];
     coverage.pages += 1;
     try { return await request(method, path, body, { fresh }); }
     catch (error) {
+      if (family === adminPath && error.upstreamStatus === 404) {
+        coverage.available = false;
+        return null;
+      }
       coverage.ok = false;
       coverage.error = [...new Set([coverage.error, error.message].filter(Boolean))].join('; ');
       return null;
@@ -132,7 +144,7 @@ export async function fetchPatientRecord(dfn, { fresh = false, onProgress = () =
   const record = {
     dfn, retrievedAt: new Date().toISOString(), demographics: {}, episodes,
     allergies: { assessment: 'not-assessed', items: [] }, diagnoses: [], problems: [], complaints: [],
-    medications: [], labOrders: [], radOrders: [], vitals: [], notes: [],
+    medications: [], labResults: [], medicationAdministrations: [], labOrders: [], radOrders: [], vitals: [], notes: [],
     coverage: { perEndpoint, notes: { headers: 0, bodies: 0, empty: 0, failed: 0 } },
   };
   const assign = (raw) => assignEpisodeIds(parseSansysDate(raw), episodes);
@@ -150,6 +162,19 @@ export async function fetchPatientRecord(dfn, { fresh = false, onProgress = () =
     perEndpoint[family].rows = record[field].length;
   };
   await Promise.all([
+    (async () => {
+      record.labResults = await fetchLabResults(dfn, get, { parseDate: parseSansysDate, dateTime, assign,
+        onList: (count) => { perEndpoint[LAB_ENDPOINT.list].rows = count; },
+      });
+      perEndpoint[LAB_ENDPOINT.report].rows = record.labResults.length;
+    })(),
+    (async () => {
+      record.medicationAdministrations = await fetchAdministrationHistory(dfn, get, {
+        fromDate: episodes.map((episode) => episode.startDate).filter(Boolean).sort()[0],
+        toDate: record.retrievedAt.slice(0, 10), assign, path: adminPath,
+      });
+      perEndpoint[adminPath].rows = record.medicationAdministrations.length;
+    })(),
     (async () => {
       const raw = await get(ENDPOINT.demo, 'GET', `/patientHome/load-demographics/${enc(dfn)}?userId=1`);
       const data = raw?.data || {};
@@ -292,6 +317,7 @@ export async function fetchPatientRecord(dfn, { fresh = false, onProgress = () =
               noteIen: clean(row.note_ien), title: clean(row.note_title), dateTime: dateTime(row.date_of_entry),
               ...dated(row.date_of_entry), author: clean(row.author_name), status: clean(row.status_name), lines: [], text: '',
             });
+            if (isNonBcma(mapped)) { mapped.author = ''; mapped.nonBcma = true; }
             if (!headers.has(mapped.id)) headers.set(mapped.id, mapped);
             headerAddendums.set(mapped.id, [...new Set([...(headerAddendums.get(mapped.id) || []), ...addendumLines(row.addendums)])]);
             const note = headers.get(mapped.id);
@@ -318,6 +344,11 @@ export async function fetchPatientRecord(dfn, { fresh = false, onProgress = () =
           } else {
             const addendums = [...new Set([...headerAddendums.get(note.id), ...addendumLines(raw.data.addendums)])];
             note.lines = [...flattenNoteContent(raw.data.content), ...addendums];
+            if (isNonBcma({ ...note, text: note.lines.join('\n') })) {
+              note.nonBcma = true;
+              note.lines = withoutStaffLines(note.lines);
+              note.author = '';
+            }
             note.text = note.lines.join('\n');
             record.coverage.notes.bodies += 1;
             if (!note.text) record.coverage.notes.empty += 1;

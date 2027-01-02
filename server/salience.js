@@ -1,14 +1,18 @@
+import { removedProblem } from './diagnosisStatus.js';
 // Chooses which facts the model sees for connections and narrative. Large charts
 // (hundreds of orders) would otherwise drown the clinically decisive facts.
 // Every fact remains available in the result; this only bounds model input.
 const ACTIVE = new Set(['ACTIVE', 'HOLD', 'ON HOLD']);
 
 export function salientFacts(facts, findings = [], { limit = 220 } = {}) {
+  facts = facts.filter((fact) => !removedProblem(fact));
   const inFindings = new Set(findings.flatMap((finding) => finding.factIds));
   const keep = new Map();
   const add = (fact) => { if (fact && !keep.has(fact.id)) keep.set(fact.id, fact); };
   const byDateDesc = (a, b) => String(b.date || '').localeCompare(String(a.date || ''));
 
+  facts.filter((fact) => fact.category === 'lab_result' && ['high', 'low'].includes(fact.flag)).forEach(add);
+  facts.filter((fact) => fact.administration).forEach(add);
   // Note-derived facts first: they are what a colleague would otherwise miss.
   facts.filter((fact) => fact.source?.type === 'note').forEach(add);
   for (const fact of facts) {
@@ -45,6 +49,10 @@ export function compactFact(fact) {
     ...(fact.generic ? { generic: fact.generic } : {}),
     ...(fact.detail ? { detail: fact.detail } : {}),
     ...(fact.status ? { status: fact.status } : {}),
+    ...(fact.nonBcma ? { nonBcma: true } : {}),
+    ...(fact.administration ? { counts: fact.counts, lastGiven: fact.lastGiven } : {}),
+    ...(fact.category === 'lab_result' ? { value: fact.value, unit: fact.unit, range: fact.range, flag: fact.flag } : {}),
+    ...(fact.dateTime ? { dateTime: fact.dateTime } : {}),
     date: fact.date || '', episodes: fact.episodeNumbers || [],
     origin: fact.source?.type === 'note' ? `note: ${fact.noteTitle || 'clinical note'}` : 'record',
     ...(fact.source?.quote ? { quote: fact.source.quote } : {}),

@@ -48,9 +48,20 @@ function Allergies({ rows, factsById, onSource }) {
 function Orders({ rows, ...common }) {
   const [expanded, setExpanded] = useState(false);
   if (!rows.length) return null;
-  return <div className="orders-section"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span aria-hidden="true">{expanded ? '−' : '+'}</span>Lab &amp; imaging orders ({rows.length}) — results are not available through this API</button>
+  return <div className="orders-section"><button type="button" className="disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><span aria-hidden="true">{expanded ? '−' : '+'}</span>Lab &amp; imaging orders ({rows.length})</button>
     {expanded && <CompactList rows={rows} {...common} />}
   </div>;
+}
+
+function LabReports({ rows, factsById, onSource }) {
+  const reports = new Map();
+  for (const row of rows) reports.set(row.reportId, [...(reports.get(row.reportId) || []), row]);
+  return <div className="lab-reports">{[...reports].map(([id, tests]) => <article className="lab-report" key={id}>
+    <h3>{clinicalName(tests[0].panel || 'Lab report')}</h3><p className="muted">Specimen {formatDate(tests[0].dateTime || tests[0].date)}</p>
+    <div className="table-wrap"><table className="clinical-table"><caption className="sr-only">{tests[0].panel || 'Lab report'} results</caption><thead><tr><th>Test</th><th>Result</th><th>Report range</th><th>Source</th></tr></thead><tbody>{tests.map((test) => <tr key={test.id} className={['high', 'low'].includes(test.flag) ? 'lab-abnormal' : ''}>
+      <th scope="row">{clinicalName(test.name)}</th><td>{test.value} {test.unit}{['high', 'low'].includes(test.flag) && <span className="badge danger-tag">{test.flag === 'high' ? 'High' : 'Low'}</span>}</td><td>{test.range || 'Not recorded'}</td><td><RowSources row={test} factsById={factsById} onSource={onSource} /></td>
+    </tr>)}</tbody></table></div>
+  </article>)}</div>;
 }
 
 export default function Sections({ view, record, narrative, factsById, onSource, loading, error, profile, episodeId }) {
@@ -61,11 +72,11 @@ export default function Sections({ view, record, narrative, factsById, onSource,
   const mapped = { ...common, episodeId, findings: profile?.findings || [] };
   return <>
     <SectionCard id="medications" title="Medications" count={view.medications.length} empty={!view.medications.length} {...card}>{view.medications.length ? <SectionRows rows={view.medications} medication {...common} episodes={record?.episodes || []} /> : <p className="empty-state">No medication entries returned for this view.</p>}</SectionCard>
-    <SectionCard id="diagnoses" title="Diagnoses" count={diagnoses ? diagnosisRows(diagnoses, episodeId).length : view.diagnoses.length} empty={!(diagnoses?.length || view.diagnoses.length)} {...card}>{profile?.clinicalMap?.basisNote && <p className="muted clinical-map-basis">{uiText(profile.clinicalMap.basisNote)}</p>}{diagnoses ? <DiagnosisMap rows={diagnoses} episodes={record?.episodes} risks={narrative?.risks || profile?.narrative?.risks || []} {...mapped} /> : <CompactList rows={view.diagnoses} limit={12} {...common} />}</SectionCard>
+    <SectionCard id="diagnoses" title="Diagnoses" count={diagnoses ? diagnosisRows(diagnoses, episodeId).length : view.diagnoses.length} empty={!(diagnoses?.length || view.diagnoses.length)} {...card}>{profile?.clinicalMap?.basisNote && <p className="muted clinical-map-basis">{uiText(profile.clinicalMap.basisNote)}</p>}{diagnoses ? <DiagnosisMap rows={diagnoses} episodes={record?.episodes} risks={narrative?.risks || profile?.narrative?.risks || []} {...mapped} /> : <DiagnosisMap rows={view.diagnoses} episodes={record?.episodes} {...mapped} episodeId={null} />}</SectionCard>
     <SectionCard id="allergies" title="Allergies" count={view.allergies.length} empty={!view.allergies.length} {...card}>{allergies ? <AllergyMap rows={allergies} {...mapped} /> : <Allergies rows={view.allergies} {...common} />}</SectionCard>
     <PredictiveAnalysis narrative={narrative} {...common} />
     <SectionCard id="timeline" title="Timeline" count={view.vitals.length} {...card}><Timeline record={record} profile={profile} view={view} episodeId={episodeId} {...common} /></SectionCard>
     {episodeId && <SectionCard id="presentation" title="Presentation & complaints" count={view.presentation.length} empty={!view.presentation.length} {...card}><CompactList rows={presentationRows(view.presentation)} limit={8} {...common} /></SectionCard>}
-    <SectionCard id="results-history" title="Results & history" count={view.results.length + view.orders.length} empty={!view.results.length && !view.orders.length} {...card}><CompactList rows={view.results} emptyMessage="No results, plans, history or procedures returned for this view." {...common} /><Orders rows={view.orders} {...common} /></SectionCard>
+    <SectionCard id="results-history" title="Results & history" count={view.results.length + view.orders.length} empty={!view.results.length && !view.orders.length} {...card}><LabReports rows={view.results.filter((row) => row.reportId)} {...common} /><CompactList rows={view.results.filter((row) => !row.reportId)} emptyMessage={view.results.some((row) => row.reportId) ? 'No other results, plans, history or procedures returned for this view.' : 'No results, plans, history or procedures returned for this view.'} {...common} /><Orders rows={view.orders} {...common} /></SectionCard>
   </>;
 }

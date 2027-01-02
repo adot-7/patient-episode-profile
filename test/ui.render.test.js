@@ -65,7 +65,7 @@ test('finding cards render once per subject with unique chips and collapsed orde
   assert.equal((markup.match(/class="fact-chip"/g) || []).length, 2);
   assert.match(markup, /Priority review/);
   assert.match(markup, /Given despite a documented allergy/);
-  assert.match(markup, /5 orders not yet released \(medications, labs, imaging\)/);
+  assert.match(markup, /5 orders not signed by a doctor yet \(not released\)/);
   assert.match(markup, /aria-expanded="false"/);
   assert.doesNotMatch(markup, /ALOE VERA/);
 });
@@ -192,7 +192,7 @@ test('shared timeline renders all clinical lanes, per-lane text alternatives, ra
   const view = sectionView(profile.sections, profile.record);
   const markup = render(Timeline, { record: profile.record, profile, view, ...common(profile) });
   assert.equal((markup.match(/class="timeline-svg"/g) || []).length, 1);
-  for (const label of ['Episodes', 'Problems &amp; treatment', 'Other medicines', 'Events from notes', 'Blood pressure', 'Pulse', 'Respiration', 'Temperature', 'Pulse oximetry', 'Pain', 'Weight']) assert.ok(markup.includes(label), label);
+  for (const label of ['Episodes', 'Problems &amp; treatment', 'Other medicines', 'Note events &amp; results', 'Blood pressure', 'Pulse', 'Respiration', 'Temperature', 'Pulse oximetry', 'Pain', 'Weight']) assert.ok(markup.includes(label), label);
   assert.match(markup, /typical adult range, not patient-specific/);
   assert.match(markup, /class="out-of-range"/);
   assert.match(markup, /timeline-secondary/);
@@ -217,7 +217,7 @@ test('record-only and partially extended profiles retain fallbacks and never int
   const markup = render(Sections, { record: legacy.record, profile: legacy, view: sectionView(legacy.sections, legacy.record), ...common(legacy) });
   assert.match(markup, /allergy-table/);
   assert.match(markup, /id="timeline"/);
-  assert.doesNotMatch(markup, /class="problem-row"/);
+  assert.match(markup, /class="problem-row"/);
   const text = markup.replace(/<[^>]*>/g, ' ');
   assert.doesNotMatch(text, /\bchart\b/i);
   const extended = render(Sections, { record: profile.record, profile: { ...profile, clinicalMap: { basisNote: 'Mapping unavailable' } }, view: sectionView(profile.sections, profile.record), ...common(profile) });
@@ -486,4 +486,52 @@ test('patient hook opens without AI, enables AI only on Generate overview, and p
   value.refresh(); await renderHook();
   assert.deepEqual(profiles[3].slice(3), [true, true]);
   slots.forEach((slot) => slot?.cleanup?.());
+});
+
+test('diagnosis statuses render Active first, muted past entries and a collapsed Removed group with row statuses', () => {
+  const facts = [
+    { id: 'p1', category: 'diagnosis', name: "Parkinson's disease", status: 'REMOVED' },
+    { id: 'p2', category: 'diagnosis', name: "Parkinson's disease", status: 'INACTIVE' },
+    { id: 'p3', category: 'diagnosis', name: "Parkinson's disease", status: 'ACTIVE' },
+    { id: 'p4', category: 'diagnosis', name: 'Asthma', status: 'INACTIVE' },
+    { id: 'p5', category: 'diagnosis', name: "Crohn's disease", status: 'REMOVED' },
+  ];
+  const rows = facts.map((fact) => ({ ...fact, factIds: [fact.id] }));
+  const markup = render(DiagnosisMap, { rows, factsById: new Map(facts.map((fact) => [fact.id, fact])), onSource: noop,
+    findings: [{ id: 'past-finding', title: 'Past condition requires treatment', factIds: ['p4'] }], risks: [{ title: 'Unsupported past risk', factIds: ['p5'] }] });
+  assert.ok(markup.indexOf('Parkinson') < markup.indexOf('Inactive / past'));
+  assert.match(markup, /Recorded as no longer active/); assert.match(markup, /badge neutral">Inactive/);
+  assert.match(markup, /class="problem-row past-diagnosis"/);
+  assert.match(markup, /<details class="removed-diagnoses"><summary>Removed from problem list \(1\)/);
+  assert.doesNotMatch(markup, /removed-diagnoses" open|Past condition requires treatment|Unsupported past risk/);
+  for (const status of ['active', 'inactive', 'removed']) assert.match(markup, new RegExp(`>${status}<`, 'i'));
+});
+
+test('results group by report and flag report ranges; medication rows show Non-BCMA and compact administration history', async () => {
+  const { reconcile } = await import('../server/reconcile.js');
+  const record = { episodes: [], notes: [{ id: 'note:1', noteIen: '1', title: 'Medication Administration Record (Non-BCMA)', text: '1 | INJ SULBACTAM 3GRAM IV | 16/06/26 AT 9 AM', episodeIds: [] }],
+    medications: [], labResults: [{ id: 'lab-result:test', panel: 'Blood count', date: '2026-06-16', episodeIds: [], source: { type: 'endpoint', endpoint: '/lab/report-view/:dfn/:accession', recordId: 'TEST' },
+      tests: [{ name: 'Hemoglobin', value: '10.8', unit: 'g/dL', range: '13-17', flag: 'low' }, { name: 'Platelets', value: '250', unit: '10^9/L', range: '150-450', flag: 'normal' }] }],
+    medicationAdministrations: [{ id: 'med-admin:1', name: 'Sulbactam', counts: { given: 5, refused: 1, held: 1 }, lastGiven: '2026-06-16T09:00:00', episodeIds: [], source: { type: 'endpoint', endpoint: '/reports/medication-administration/coversheet', recordId: '1' } }],
+    coverage: { perEndpoint: { '/reports/medication-administration/coversheet': { ok: true, available: false, rows: 0 } } } };
+  const profile = { record, ...reconcile(record) };
+  const markup = render(Sections, { view: sectionView(profile.sections, record), record, profile, ...common(profile) });
+  assert.match(markup, /Given without an order \(Non-BCMA record\)/);
+  assert.match(markup, /Given 5 · refused 1 · held 1 · last given 16 Jun 2026, 09:00/);
+  assert.match(markup, /source for Sulbactam: Report \+ note/);
+  assert.match(markup, /<h3>Blood count<\/h3>/); assert.match(markup, /Specimen 16 Jun 2026/);
+  assert.match(markup, /class="lab-abnormal"/); assert.match(markup, />Low<\/span>/); assert.match(markup, /13-17/);
+  assert.doesNotMatch(markup, /could not be loaded|results are not available through this API/);
+  const source = render(SourceDrawer, { fact: profile.facts.find((fact) => fact.category === 'lab_result'), record, onClose: noop });
+  assert.match(source, /Lab report/); assert.match(source, /Report range/); assert.match(source, /13-17/);
+  const timeline = render(Timeline, { record, profile, view: sectionView(profile.sections, record), ...common(profile) });
+  assert.match(timeline, /Hemoglobin: 10.8 g\/dL/);
+});
+
+
+test('clinical course coverage explains Non-BCMA parsing separately from AI note reading', () => {
+  const markup = render(ClinicalCourse, { coverage: { notesRead: 0, notesParsedDeterministically: 3, factsExtracted: 4 }, ai: { requested: true }, factsById: new Map(), onSource: noop });
+  assert.match(markup, /Read 0 notes with text/);
+  assert.match(markup, /3 Non-BCMA notes parsed without AI/);
+  assert.match(markup, /4 facts extracted from notes/);
 });

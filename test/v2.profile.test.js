@@ -48,7 +48,7 @@ test('full pipeline uses five calls, preserves source record, and returns measur
   assert.equal(connectionInput.facts.find((fact) => fact.id === 'med:2726').date, '2026-12-14');
   assert.equal(profile.links.length, 1);
   assert.equal(profile.narrative.story.length, 2);
-  assert.deepEqual(profile.coverage, { notesRead: 2, notesWithText: 2, factsExtracted: 2, factsRejected: 0, sentencesDropped: 0, linksDropped: 0 });
+  assert.deepEqual(profile.coverage, { notesRead: 2, notesParsedDeterministically: 0, notesWithText: 2, factsExtracted: 2, factsRejected: 0, sentencesDropped: 0, linksDropped: 0 });
   assert.deepEqual(fixture, before);
   assert.ok(progress.some((event) => event.stage === 'complete'));
 });

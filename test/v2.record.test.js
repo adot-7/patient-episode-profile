@@ -18,6 +18,8 @@ function fixtureFetch(input, options = {}) {
   const call = { url, body, options };
   calls.push(call);
   const path = url.pathname;
+  if (path.startsWith('/lab/results-list/')) return response({ data: [] });
+  if (path === '/reports/medication-administration/coversheet') return response({ data: { columns: [], rows: [] } });
   const dfn = body.dfn || body.patient_dfn || path.match(/PAT\d+/)?.[0];
   if (path === '/diagnosis/dash/list' && body.visit_id === '') return response(fixture(`${dfn}.discovery`));
   if (path.startsWith('/patientHome/')) return response(fixture(`${dfn}.demo`));
@@ -400,4 +402,74 @@ test('vitals use one row per measurement, dedupe IDs, drop blank/not-entered val
     id: 'vital:pulse', episodeIds: ['1-19556254'], source: { type: 'endpoint', endpoint: '/vitals/dash/load/:dfn', recordId: 'pulse' },
     name: 'PULSE', value: '72', unit: '/min', abnormal: false, dateTime: '2026-12-14T16:34:00', date: '2026-12-14', dateRaw: '14 Dec 2026 @ 16:34',
   });
+});
+
+test('record loads lab reports and test ranges; empty result lists are successful coverage', async () => {
+  let reportCalls = 0;
+  globalThis.fetch = (input, options) => {
+    const path = new URL(input).pathname;
+    if (path.startsWith('/lab/results-list/')) return response({ data: [{ accession: 'TEST 1', panel_name: 'Blood count', date_time_specimen_taken: '14 DEC 2026 09:00' }] });
+    if (path.startsWith('/lab/report-view/')) {
+      reportCalls += 1;
+      assert.match(path, /TEST%201$/);
+      return response({ data: { results: [{ test_name: 'Hemoglobin', result_value: '10.8', units: 'g/dL', range: '13-17' }] } });
+    }
+    return fixtureFetch(input, options);
+  };
+  const record = await fetchPatientRecord('PAT200005');
+  assert.equal(reportCalls, 1); assert.equal(record.labResults.length, 1);
+  assert.equal(record.labResults[0].tests[0].flag, 'low');
+  assert.equal(record.labResults[0].dateTime, '2026-12-14T09:00:00');
+  assert.deepEqual(record.labResults[0].episodeIds, ['1-19556254']);
+  for (const path of ['/lab/results-list/:dfn', '/lab/report-view/:dfn/:accession']) {
+    assert.equal(record.coverage.perEndpoint[path].ok, true); assert.equal(record.coverage.perEndpoint[path].rows, 1);
+  }
+  globalThis.fetch = fixtureFetch;
+  const empty = await fetchPatientRecord('PAT200005', { fresh: true });
+  assert.deepEqual(empty.labResults, []); assert.equal(empty.coverage.perEndpoint['/lab/results-list/:dfn'].ok, true);
+});
+
+test('administration path is configurable, requests earliest Episode through today, and 404 means unavailable', async () => {
+  const original = process.env.SANSYS_MED_ADMIN_PATH;
+  process.env.SANSYS_MED_ADMIN_PATH = '/local-test/administration';
+  let requested;
+  globalThis.fetch = (input, options) => {
+    if (new URL(input).pathname === '/local-test/administration') {
+      requested = JSON.parse(options.body);
+      assert.equal(options.method, 'POST');
+      return response({}, 404);
+    }
+    return fixtureFetch(input, options);
+  };
+  try {
+    const record = await fetchPatientRecord('PAT200005');
+    assert.deepEqual(requested, { dfn: 'PAT200005', from_date: '2026-12-07', to_date: record.retrievedAt.slice(0, 10) });
+    assert.deepEqual(record.medicationAdministrations, []);
+    assert.deepEqual(record.coverage.perEndpoint['/local-test/administration'], { ok: true, available: false, rows: 0, pages: 1, truncated: false, error: '' });
+    globalThis.fetch = (input, options) => new URL(input).pathname === '/local-test/administration'
+      ? response({ data: { columns: ['Medication Name', 'Dosage', '15/12/2026'], rows: [['SULBACTAM', '', 'G - 09:00']] } })
+      : fixtureFetch(input, options);
+    const available = await fetchPatientRecord('PAT200005', { fresh: true });
+    assert.equal(available.medicationAdministrations[0].source.endpoint, '/local-test/administration');
+    assert.equal(available.coverage.perEndpoint['/local-test/administration'].rows, 1);
+    assert.equal(available.coverage.perEndpoint['/local-test/administration'].ok, true);
+  } finally {
+    if (original === undefined) delete process.env.SANSYS_MED_ADMIN_PATH; else process.env.SANSYS_MED_ADMIN_PATH = original;
+  }
+});
+
+test('record sanitizes Non-BCMA staff rows and author before returning sources; other HTML notes are cleaned too', async () => {
+  globalThis.fetch = (input, options) => {
+    const path = new URL(input).pathname;
+    if (path === '/clinical-notes/list') return response({ data: [{ note_ien: '900001', note_title: 'Medication Administration Record (Non-BCMA)', date_of_entry: '14 DEC 2026 20:00', author_name: 'STAFF PLACEHOLDER' },
+      { note_ien: '900002', note_title: 'Critical care', date_of_entry: '14 DEC 2026 21:00' }], total_records: 2 });
+    if (path === '/clinical-notes/view/900001') return response({ data: { content: [{ questions: [{ question: '', answer: '<table><tr><td>1</td><td>INJ SULBACTAM 3GRAM IV</td><td>14/12/26 AT 8 PM</td></tr><tr><td></td><td>CHECKED BY STAFF PLACEHOLDER B000000</td><td></td></tr></table>' }] }] } });
+    if (path === '/clinical-notes/view/900002') return response({ data: { content: [{ questions: [{ question: '', answer: '<p>Awake &amp; alert</p><table><tr><td>Pulse</td><td>72</td></tr><tr><td>&nbsp;</td><td></td></tr></table>' }] }] } });
+    return fixtureFetch(input, options);
+  };
+  const record = await fetchPatientRecord('PAT200005');
+  assert.equal(record.notes[0].text, '1 | INJ SULBACTAM 3GRAM IV | 14/12/26 AT 8 PM');
+  assert.equal(record.notes[0].author, ''); assert.equal(record.notes[0].nonBcma, true);
+  assert.equal(record.notes[1].text, 'Awake & alert\nPulse | 72');
+  assert.doesNotMatch(JSON.stringify(record.notes), /STAFF|B000000|<table|<td/);
 });

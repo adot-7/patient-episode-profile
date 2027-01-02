@@ -55,7 +55,7 @@ export function statusLabel(status, origin) {
   if (!status) return '';
   if (/^\d+$/.test(String(status))) return 'Not specified';
   const upper = String(status).toUpperCase();
-  if (['UNRELEASED', 'PENDING'].includes(upper)) return 'Not released';
+  if (['UNRELEASED', 'PENDING'].includes(upper)) return 'Not released · not signed by a doctor';
   if (origin === 'note') return String(status).toLowerCase().replaceAll('_', ' ');
   return upper === 'ACTIVE' ? 'ACTIVE' : String(status).toLowerCase().replaceAll('_', ' ');
 }
@@ -70,7 +70,7 @@ export function factLabel(fact = {}) {
       return [[name, detail].filter(Boolean).join(' '), status].filter(Boolean).join(' · ');
     }
     case 'allergy': return `Allergy · ${name}`;
-    case 'diagnosis': return `Dx · ${name}`;
+    case 'diagnosis': return `Dx · ${name}${/^(INACTIVE|REMOVED|RESOLVED)$/i.test(fact.status) ? ` · ${statusLabel(fact.status)}` : ''}`;
     case 'symptom': return name;
     case 'assessment': return [name, detail].filter(Boolean).join(' · ');
     case 'vital': return [name, detail || [fact.value, fact.unit].filter((value) => value != null && value !== '').join(' ')].filter(Boolean).join(' ');
@@ -104,6 +104,10 @@ export function findingTitle(finding, factsById = new Map()) {
       const action = ['given', 'started', 'prescribed', 'continued'].includes(status) ? `was ${status}` : 'has a medication order';
       return `${drug} ${action} and a ${allergen.toLowerCase()} allergy is documented`;
     }
+    case 'given-without-order': {
+      const drugs = [...new Set(facts.filter((fact) => categoryOf(fact) === 'medication').map((fact) => clinicalName(fact.generic || fact.name)))];
+      return `${drugs.length} ${drugs.length === 1 ? 'medicine' : 'medicines'} given without an order (Non-BCMA records): ${drugs.join(', ')}`;
+    }
     case 'medication-not-on-orders': return `${drug} ${medication?.status || 'documented'} per a note has no matching medication order`;
     case 'order-status-mismatch': {
       const note = facts.find((fact) => categoryOf(fact) === 'medication' && fact.source?.type === 'note');
@@ -111,7 +115,7 @@ export function findingTitle(finding, factsById = new Map()) {
       return `${drug} order is ${String(order?.status || 'active').toLowerCase()} but a note says it was ${note?.status || 'held'}`;
     }
     case 'diagnosis-not-coded': return `${clinicalName(diagnosis?.name || 'Diagnosis')} appears in a note but is not a coded diagnosis`;
-    case 'pending-orders': return `${(finding.factIds || []).length} orders not yet released (medications, labs, imaging)`;
+    case 'pending-orders': return `${(finding.factIds || []).length} orders not signed by a doctor yet (not released)`;
     default: return clinicalName(finding.title || 'Record finding');
   }
 }
@@ -127,7 +131,7 @@ export function sortMedications(rows = []) {
 
 export function sourceName(endpoint = '') {
   if (endpoint.includes('demographics')) return 'Patient demographics';
-  const names = [['/med/list', 'Medication orders'], ['/allergies/', 'Allergy list'], ['/diagnosis/dash/list', 'Diagnoses'], ['/problems/dash-list', 'Problem list'], ['/vitals/', 'Vitals'], ['/chiefcomplaint/', 'Chief complaints'], ['/lab/list', 'Lab orders'], ['/rad/cpoe-list', 'Imaging orders']];
+  const names = [['/lab/report-view', 'Lab report'], ['/lab/results-list', 'Lab reports'], ['/reports/medication-administration', 'Medication administration report'], ['/med/list', 'Medication orders'], ['/allergies/', 'Allergy list'], ['/diagnosis/dash/list', 'Diagnoses'], ['/problems/dash-list', 'Problem list'], ['/vitals/', 'Vitals'], ['/chiefcomplaint/', 'Chief complaints'], ['/lab/list', 'Lab orders'], ['/rad/cpoe-list', 'Imaging orders']];
   return names.find(([path]) => endpoint.includes(path))?.[1] || 'EHR record';
 }
 

@@ -3,13 +3,13 @@
 ## What it is
 
 A longitudinal patient profile for a referred or receiving doctor.
-It brings together episodes, structured chart sections, and clinical notes from
+It brings together episodes, structured record sections, and clinical notes from
 Sansys, then reconciles what the notes say against the structured record.
 The doctor can review discrepancies, medication and allergy evidence, clinical
 connections, and a cited clinical-course summary, and a predictive risk analysis in one view.
 
-AI narrative sentences cite chart facts. Note-derived facts carry verified
-quotes and offsets into the chart text; structured facts identify their source
+AI narrative sentences cite record facts. Note-derived facts carry verified
+quotes and offsets into the note text; structured facts identify their source
 endpoint and record. Connections also identify their evidence and basis.
 This is a review aid, and does not write changes back to the EHR.
 
@@ -27,11 +27,11 @@ Overview and Episode generation can run independently at the same time.
 
 The server runs five stages when AI is requested:
 
-1. **Record.** Fetch demographics, visit discovery, chart sections, and note
+1. **Record.** Fetch demographics, visit discovery, record sections, and note
    bodies into a `PatientRecord`. Normalize dates, deduplicate source records,
    retain episode assignments, and record retrieval failures or truncation.
    The UI can show this record before AI processing completes.
-2. **Note facts with verified quotes.** Submit note text in bounded batches.
+2. **Note facts with verified quotes.** Clean HTML into plain text lines before assigning quote offsets. Parse Non-BCMA medication tables deterministically, remove staff signature rows and author, and exclude these notes from AI extraction. Submit other note text in bounded batches.
    Check each returned fact's shape, note ID, quote, name support, and date
    format. Keep the exact source substring and its offsets for accepted facts.
 3. **Deterministic reconciliation and findings.** Merge accepted note facts
@@ -39,14 +39,14 @@ The server runs five stages when AI is requested:
    such as a note allergy absent from the allergy list, a medication absent
    from orders, an active order that a note says was held or stopped, an
    uncoded diagnosis, or an allergy/medication conflict.
-   Preserve pending and unreleased order status.
+   Treat Not released orders as unsigned and not given; keep inactive and removed problems separate from current diagnoses.
 4. **ID-only connections.** Ask for relationships between existing fact IDs.
    Each link has a basis: `stated`, `temporal`, or `inferred`. Verify stated
    quotes; constrain temporal links to events within three days; allow
    inferred links only for treatment or monitoring relationships.
 5. **Cited clinical course and predictive analysis.** Generate a headline, a
    story across episodes, and up to five anticipated risks (title, reasoning,
-   what to watch, priority, and whether the chart documents the risk or it is
+   what to watch, priority, and whether the record documents the risk or it is
    clinical reasoning). Verify each sentence and each risk separately against
    its cited facts; a "watch" line may not introduce dates or numbers. Drop
    failures individually and expose the removed text and reason for review.
@@ -58,23 +58,50 @@ unavailability warning. When AI is requested and the Gemini key is absent or ext
 failure. Later-stage failures produce a `partial` profile with warnings rather
 than silently claiming complete analysis.
 
+
+Completed lab reports load from `GET /lab/results-list/:dfn` and
+`GET /lab/report-view/:dfn/:accession`. Each measured test becomes a sourced
+`lab_result` fact; Results & history groups tests by report and specimen date.
+High/low/normal flags use only that report's reference range. Code does not infer
+a diagnosis from those flags; abnormal results are available to cited AI analysis.
+
+Non-BCMA tables record medicines given without a prior order. These medicines
+appear as given with their note Source and a single timeline event, including
+before AI generation. A matching order suppresses the absent-order finding.
+Not released medication orders are not signed by a doctor and were not given:
+an allergy match involving only these orders is a medium review, with a possible
+deliberate decision to leave the order unsigned, rather than a high exposure
+conflict. Given/active medicines retain high allergy conflicts.
+
+Diagnosis groups use Active when any row is active (including coded diagnoses
+without an inactive status), then Inactive / past, then a collapsed Removed group.
+Original row statuses remain inspectable. Inactive problems are not current;
+removed problems never support findings or AI analysis. Sentence and risk checks
+reject unsupported current claims from past problem facts.
+
+When available, the BCMA report is requested from the earliest Episode to today.
+Its given/refused/held counts and last given time attach to medication rows;
+actual administration with a recorded allergy raises a high finding, and two or
+more refusals or holds raise a medium review. Reports are used as facts and
+narrative Sources, rather than displayed as a grid.
+
 ## Provenance guarantees
 
 - Structured clinical items retain their source endpoint and source record ID.
   Items without an upstream ID receive a deterministic content-based ID.
 - Note facts must refer to a note in the submitted batch. Quotes must match its
   text after case and whitespace normalization; stored quotes are sliced from
-  the original text using UTF-16 offsets.
+  the cleaned note text using UTF-16 offsets.
 - The fact name must have significant text in the quote. Explicit dates must
   be valid ISO calendar dates. When no date is supplied, note-entry date is
   used and marked as such.
-- Quote verification proves that text exists in the source. It does not fully
+- Quote verification proves that text exists in the cleaned source text. It does not fully
   validate the model's interpretation of status, detail, ingredient, or date.
 - Reconciliation findings cite participating facts. A missing structured row
-  means a documentation discrepancy within the retrieved chart, not proof that
+  means a documentation discrepancy within the retrieved record, not proof that
   the clinical event did not occur.
 - Connection endpoints must be existing fact IDs. Stated links need a verified
-  quote from a participating note, or any chart note when both facts are
+  quote from a participating note, or any record note when both facts are
   structured. An unverified stated link may become temporal if dates qualify;
   otherwise it is dropped.
 - Temporal links describe possible associations, not causality. Inferred
@@ -88,7 +115,7 @@ than silently claiming complete analysis.
 - Rejected fact/link counts, sentence removals, endpoint failures, and note
   coverage remain visible. Incomplete retrieval is not presented as absence
   of disease, medication, allergy, or documentation.
-- Prompts use selected chart fields and flattened note text rather than raw
+- Prompts use selected record fields and flattened note text rather than raw
   demographics or note metadata. Free-text notes can still contain identifiers;
   quote verification is not an anonymization guarantee.
 
@@ -123,7 +150,7 @@ npm run dev
 ```
 
 Vite serves the React UI and proxies API requests to Express on port 3002 by
-default. Open the Vite URL with `?dfn=PAT200005` to load a test chart.
+default. Open the Vite URL with `?dfn=PAT200005` to load a test record.
 For a built UI served by Express:
 
 ```sh
@@ -145,7 +172,7 @@ npm run live:profile -- path/to/record.json
 ```
 
 This optional script calls Gemini, uses the configured key, and prints the
-result. It does not fetch a fresh Sansys chart. Do not run it as an offline test.
+result. It does not fetch a fresh Sansys record. Do not run it as an offline test.
 Local startup reloads `.env` values over inherited variables; production
 preserves environment variables supplied by the host.
 
@@ -160,6 +187,7 @@ preserves environment variables supplied by the host.
 | `GEMINI_TIMEOUT_MS` | `180000` | Timeout for each Gemini request |
 | `GEMINI_REASONING_EFFORT` | `low` | Reasoning effort sent to Gemini |
 | `SANSYS_BASE_URL` | `https://ctehr.sansysinformatics.in/api` | Sansys API base URL |
+| `SANSYS_MED_ADMIN_PATH` | `/reports/medication-administration/coversheet` | Optional BCMA administration report path; HTTP 404 marks it unavailable without a warning |
 | `SANSYS_TIMEOUT_MS` | `30000` | Timeout for each Sansys request attempt |
 | `APP_BASE_PATH` | `/` | UI and API mount path; use the same value at build and runtime |
 | `PORT` | `3002` | Express port and Vite API proxy target port |
@@ -175,7 +203,7 @@ Paths below are relative to `APP_BASE_PATH`:
 | Method | Route | Result |
 | --- | --- | --- |
 | GET | `/api/health` | Service status, revision, configured models, Sansys host, key-configured boolean |
-| GET | `/api/patients/:dfn/record` | Normalized chart without AI; `?fresh=true` bypasses cached responses |
+| GET | `/api/patients/:dfn/record` | Normalized record without AI; `?fresh=true` bypasses cached responses |
 | POST | `/api/patients/:dfn/profile` | `{ "ai": false }`: records-only profile or cached AI overview; otherwise generate AI overview |
 | POST | `/api/patients/:dfn/episodes/:episodeId/draft` | Episode profile: narrative, facts, sections, findings, links, clinicalMap, AI usage and coverage |
 | GET | `/api/summary-jobs/:id` | Progress, result, or failure of an asynchronous generation job |
@@ -220,14 +248,13 @@ access controls. See [deployment notes](DEPLOYMENT.md) for Docker and subpaths.
 
 ## Known limits
 
-- There is no lab values endpoint or accessible radiology report-text endpoint.
-  Orders and result-availability flags do not establish a measured result.
-  Result values can appear only when included in retrieved note text.
+- Radiology report text is still unavailable. Imaging orders and availability flags do not establish a measured result.
+- The live BCMA administration route is not yet confirmed. Set `SANSYS_MED_ADMIN_PATH` when the EHR team supplies it; a 404 is normal and marks coverage unavailable. No administration history is inferred from medication orders.
 - Lab lists are capped at 100 rows per response. Status partitioning can recover
   additional orders, but saturated partitions remain marked as truncated.
 - OP visits have no notes via the observed API. Empty responses do not establish
   that outpatient documentation does not exist elsewhere in the EHR.
-- Large charts can take about 35 seconds on a cold run in observed demos;
+- Large records can take about 35 seconds on a cold run in observed demos;
   startup, upstream latency, request pacing, and model retries can take longer.
 - Brand-to-ingredient mapping uses model knowledge and is labelled as such.
   Ambiguous names and catalog noise can affect reconciliation findings.
@@ -239,7 +266,9 @@ access controls. See [deployment notes](DEPLOYMENT.md) for Docker and subpaths.
 ## Project layout
 
 - `server/index.js`, `app.js`, `environment.js`: startup, routes, configuration.
-- `server/patientRecord.js`, `sansysClient.js`: chart normalization and retrieval.
+- `server/patientRecord.js`, `sansysClient.js`: record normalization and retrieval.
+- `server/noteText.js`, `nonBcma.js`: HTML cleanup and deterministic emergency medication facts.
+- `server/labResults.js`, `medAdministration.js`: completed results and BCMA history readers.
 - `server/llm.js`, `noteFacts.js`: Gemini requests and quote-verified extraction.
 - `server/reconcile.js`, `salience.js`: reconciled sections, findings, fact selection.
 - `server/connections.js`, `narrative.js`, `profile.js`, `episodeScope.js`: relationships, clinical course and predictive risks.

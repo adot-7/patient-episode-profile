@@ -1,3 +1,4 @@
+import { isNonBcma } from './noteText.js';
 import { scopeToEpisode } from './episodeScope.js';
 import { extractNoteFacts } from './noteFacts.js';
 import { createIngredientLookup, reconcile } from './reconcile.js';
@@ -56,9 +57,10 @@ export async function buildProfile(record, { llm = null, onProgress, episodeId, 
   const narrative = llm ? await stage('narrative', () => writeNarrative(record, reconciled.facts, reconciled.findings, connections.links, llm, { episodeId }), fallbackNarrative(record, { episodeId }))
     : aiRequested ? fallbackNarrative(record, { episodeId }) : null;
   const stats = llm?.stats?.() || {};
-  const coverage = { notesRead: llm ? notes.filter((note) => note.text?.trim()).length : 0,
+  const coverage = { notesRead: llm ? notes.filter((note) => note.text?.trim() && !isNonBcma(note)).length : 0,
+    notesParsedDeterministically: notes.filter((note) => note.text?.trim() && isNonBcma(note)).length,
     notesWithText: notes.filter((note) => note.text?.trim()).length,
-    factsExtracted: extraction.facts.length, factsRejected: extraction.rejected.length,
+    factsExtracted: extraction.facts.length + reconciled.facts.filter((fact) => fact.nonBcma).length, factsRejected: extraction.rejected.length,
     sentencesDropped: narrative?.dropped || 0, linksDropped: connections.dropped };
   // If extraction stopped midway, only count the notes actually submitted successfully.
   if (errors.some((error) => error.startsWith('extraction:'))) coverage.notesRead = extraction.notesRead || 0;

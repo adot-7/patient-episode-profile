@@ -13,7 +13,7 @@ export const itemDates = (row) => [row.dateTime, row.date, row.startDateTime, ro
 export function timelineItems(record = {}, profile = {}) {
   return [...(record.episodes || []), ...(record.diagnoses || []), ...(record.problems || []), ...(record.complaints || []),
     ...(record.medications || []), ...(record.vitals || []), ...(record.notes || []), ...(record.allergies?.items || []),
-    ...(record.labOrders || []), ...(record.radOrders || []), ...(profile.facts || []), ...Object.values(profile.sections || {}).flat(),
+    ...(record.labResults || []), ...(record.labOrders || []), ...(record.radOrders || []), ...(profile.facts || []), ...Object.values(profile.sections || {}).flat(),
     ...(profile.clinicalMap?.diagnoses || []), ...(profile.clinicalMap?.allergies || [])];
 }
 export function recordRange(items = []) {
@@ -95,7 +95,7 @@ export function selectMedicationLanes(medications = [], clinicalMap, factsById =
     if (diagnosis && !entry.diagnoses.includes(diagnosis)) entry.diagnoses.push(diagnosis);
     linked.set(key, entry);
   };
-  for (const dx of clinicalMap?.diagnoses || []) for (const med of dx.treatments || []) add(med, dx.name);
+  for (const dx of (clinicalMap?.diagnoses || []).filter((row) => !row.status || row.status === 'active')) for (const med of dx.treatments || []) add(med, dx.name);
   for (const allergy of clinicalMap?.allergies || []) for (const exposure of allergy.exposures || []) add(exposure);
   const linkedIds = new Map([...linked.entries()].flatMap(([key, med]) => med.factIds.map((id) => [id, key])));
   for (const row of medications) {
@@ -116,15 +116,15 @@ export function selectMedicationLanes(medications = [], clinicalMap, factsById =
       const stop = timelineTime(fact.stopDate);
       const note = fact.source?.type === 'note' || origin === 'note';
       const active = ['ACTIVE', 'CONTINUED', 'STARTED', 'PRESCRIBED'].includes(status);
-      const end = Number.isFinite(stop) ? Math.max(start, stop) : active && Number.isFinite(lastDataDate) ? Math.max(start, lastDataDate) : timelineTime(fact.lastDate || group.lastDate) || start;
-      return { id: fact.id || group.factIds[0], start, end, status, note, active, episodeIds: fact.episodeIds || episodes };
+      const end = fact.nonBcma ? start : Number.isFinite(stop) ? Math.max(start, stop) : active && Number.isFinite(lastDataDate) ? Math.max(start, lastDataDate) : timelineTime(fact.lastDate || group.lastDate) || start;
+      return { id: fact.id || group.factIds[0], start, end, status, note, active, singleEvent: !!fact.nonBcma, episodeIds: fact.episodeIds || episodes };
     }).filter((segment) => !episodeId || segment.episodeIds.includes(episodeId));
     return { ...group, key, episodeIds: episodes, segments };
   }).filter((group) => (!episodeId || group.episodeIds.includes(episodeId)) && group.segments.length)
     .sort((a, b) => Number(!!b.diagnoses.length) - Number(!!a.diagnoses.length) || String(a.name || '').localeCompare(String(b.name || '')));
 }
 export function timelineDiagnoses(clinicalMap, fallback = [], episodeId) {
-  return diagnosisRows(clinicalMap?.diagnoses ?? fallback.map((row) => ({ ...row, primary: row.isPrimary, firstDate: row.date || row.startDate, factIds: row.factIds || [row.id] })), episodeId)
+  return diagnosisRows(clinicalMap?.diagnoses ?? fallback.map((row) => ({ ...row, primary: row.isPrimary, firstDate: row.date || row.startDate, factIds: row.factIds || [row.id] })), episodeId).filter((row) => row.status === 'active')
     .sort((a, b) => Number(!!b.primary) - Number(!!a.primary) || Number(!!b.treatments?.length) - Number(!!a.treatments?.length) || String(b.lastDate || b.firstDate || '').localeCompare(String(a.lastDate || a.firstDate || '')));
 }
 export function nearestReadings(groups, time) {

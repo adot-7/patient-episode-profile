@@ -1,3 +1,5 @@
+import { nonBcmaFacts } from './nonBcma.js';
+import { pastProblem } from './diagnosisStatus.js';
 const SYNONYMS = new Map([
   ['acetaminophen', 'paracetamol'], ['pcm', 'paracetamol'], ['dolo', 'paracetamol'],
   ['crocin', 'paracetamol'], ['calpol', 'paracetamol'], ['paracetamol', 'paracetamol'],
@@ -62,14 +64,27 @@ function structuredFacts(record, ingredients) {
   const patient = { id: 'patient', kind: 'patient', category: 'patient', name: 'patient',
     detail: [demographics.age, demographics.sex].filter(Boolean).join(' '), status: demographics.status || '', date: '',
     episodeIds: (record.episodes || []).map((episode) => episode.id), source: { type: 'endpoint', endpoint: '/patientHome/load-demographics', recordId: 'demographics' } };
-  return [patient, ...episodes].concat(groups.flatMap(([, kind, items]) => (items || []).map((item) => {
+  const results = (record.labResults || []).flatMap((report) => report.tests.map((test, index) => ({
+    ...test, id: `${report.id}:test:${index}`, kind: 'lab_result', category: 'lab_result', reportId: report.id,
+    panel: report.panel, accession: report.accession, date: report.date, dateTime: report.dateTime,
+    name: test.name, detail: `${test.value}${test.unit ? ` ${test.unit}` : ''}${test.range ? ` · range ${test.range}` : ''}`,
+    status: test.flag || 'reported', episodeIds: report.episodeIds, source: report.source,
+  })));
+  const administrations = (record.medicationAdministrations || []).map((item) => ({ ...item,
+    category: 'medication', kind: 'medication', administration: true, detail: [item.dosage,
+      `Given ${item.counts.given} · refused ${item.counts.refused} · held ${item.counts.held}`,
+      item.lastGiven ? `last given ${item.lastGiven}` : ''].filter(Boolean).join(' · '),
+    date: (item.lastGiven || item.lastDate || '').slice(0, 10), dateTime: item.lastGiven || item.lastDate,
+    status: item.counts.given ? 'given' : item.counts.held ? 'held' : 'refused',
+  }));
+  return [patient, ...episodes, ...results, ...administrations].concat(groups.flatMap(([, kind, items]) => (items || []).map((item) => {
     const name = item.name || item.allergen || '';
     const mapped = ingredients.get(name);
     return { ...item, kind, category: kind === 'problem' ? 'diagnosis' : kind,
       name, detail: item.detail ?? item.sig ?? (kind === 'allergy'
         ? [item.reactionType, item.symptoms, item.observedHistorical].filter(Boolean).join(' · ')
         : kind === 'vital' ? [item.value, item.unit].filter((value) => value !== undefined && value !== '').join(' ') : ''),
-      status: item.status || (kind === 'allergy' ? 'present' : ''), date: (item.date || item.startDate || item.dateTime || '').slice(0, 10),
+      status: item.status || (kind === 'allergy' ? 'present' : ['diagnosis', 'problem'].includes(kind) ? 'ACTIVE' : ''), date: (item.date || item.startDate || item.dateTime || '').slice(0, 10),
       episodeIds: [...(item.episodeIds || [])], source: item.source,
       ...(mapped ? { generic: mapped, ingredientSource: 'model-knowledge' } : {}) };
   })));
@@ -110,26 +125,38 @@ function eventText(fact) {
   const source = isNote(fact) ? fact.noteTitle || 'clinical note' : fact.source?.endpoint || 'structured record';
   return fact.category === 'allergy'
     ? `Allergy to ${fact.name} documented ${dateLabel(fact.date)} (${source})`
-    : `${fact.name}${fact.detail ? ` ${fact.detail}` : ''} ${fact.status || 'ordered'} ${dateLabel(fact.date)} (${source})`;
+    : `${fact.name}${fact.detail ? ` ${fact.detail}` : ''} ${/^(UNRELEASED|PENDING)$/i.test(fact.status) ? 'not released · not signed by a doctor · not given' : fact.status || 'ordered'} ${dateLabel(fact.date)} (${source})`;
 }
 
 export function reconcile(record, noteFacts = [], { ingredients = new Map() } = {}) {
   const episodeNumbers = new Map((record.episodes || []).map((episode) => [episode.id, episode.number]));
-  const facts = [...new Map([...structuredFacts(record, ingredients), ...noteFacts].map((fact) => [fact.id, {
+  const facts = [...new Map([...structuredFacts(record, ingredients), ...nonBcmaFacts(record.notes, record.episodes), ...noteFacts].map((fact) => [fact.id, {
     ...fact, episodeNumbers: (fact.episodeIds || []).map((id) => episodeNumbers.get(id)).filter((number) => number !== undefined),
   }])).values()];
+  // Reuse existing ingredient mappings for report/note drug names with the same leading drug token.
+  for (const fact of facts.filter((item) => item.administration || item.nonBcma)) {
+    const matching = facts.find((item) => item.category === 'medication' && !item.administration && !item.nonBcma
+      && item.generic && drugKey(item.name) === drugKey(fact.name));
+    const mapped = ingredients.get(fact.name) || matching?.generic;
+    if (mapped) { fact.generic = mapped; fact.ingredientSource = matching?.ingredientSource || 'model-knowledge'; }
+  }
   const sections = { presentation: [], medications: [], allergies: [], diagnoses: [], procedures: [], results: [], plans: [], history: [] };
   const medications = facts.filter((fact) => fact.category === 'medication');
   const allergies = facts.filter((fact) => fact.category === 'allergy' && fact.status.toLowerCase() !== 'denied');
   const diagnoses = facts.filter((fact) => fact.category === 'diagnosis');
-  const orders = medications.filter((fact) => !isNote(fact));
+  const orders = medications.filter((fact) => !isNote(fact) && !fact.administration);
   const listedAllergies = allergies.filter((fact) => !isNote(fact));
-  const codedDiagnoses = diagnoses.filter((fact) => !isNote(fact));
+  const codedDiagnoses = diagnoses.filter((fact) => !isNote(fact) && !pastProblem(fact));
   for (const fact of orders) sections.medications.push(row(fact));
   for (const fact of medications.filter(isNote)) {
     const matches = sections.medications.filter((item) => keyOf(fact) && keyOf(item) === keyOf(fact));
     if (matches.length) matches.forEach((item) => attach(item, fact));
     else sections.medications.push(row(fact));
+  }
+  for (const fact of medications.filter((item) => item.administration)) {
+    const matches = sections.medications.filter((item) => keyOf(fact) && keyOf(item) === keyOf(fact));
+    if (matches.length) matches.forEach((item) => { attach(item, fact); item.administrations = [...(item.administrations || []), fact]; });
+    else sections.medications.push({ ...row(fact), administrations: [fact] });
   }
   for (const fact of allergies) {
     const existing = sections.allergies.find((item) => keyOf(fact) && keyOf(item) === keyOf(fact));
@@ -143,12 +170,14 @@ export function reconcile(record, noteFacts = [], { ingredients = new Map() } = 
   }
   const destinations = { assessment: 'results', symptom: 'presentation', procedure: 'procedures', lab_result: 'results', vital: 'results', plan: 'plans', history: 'history' };
   for (const fact of facts.filter((item) => !isNote(item) && item.category === 'symptom')) sections.presentation.push(row(fact));
-  for (const fact of facts.filter(isNote)) {
+  for (const fact of facts.filter((item) => isNote(item) || item.category === 'lab_result')) {
     if (destinations[fact.category]) sections[destinations[fact.category]].push(row(fact));
   }
 
   const findingsById = new Map();
   function finding(kind, severity, key, title, detail, relevant) {
+    relevant = relevant.filter((fact) => !pastProblem(fact));
+    if (!relevant.length) return;
     const id = `finding:${kind}:${key}`;
     const existing = findingsById.get(id);
     const factIds = [...new Set(relevant.map((fact) => fact.id))];
@@ -164,20 +193,33 @@ export function reconcile(record, noteFacts = [], { ingredients = new Map() } = 
   const allergyKeys = [...new Set(allergies.map(keyOf).filter(Boolean))];
   for (const key of allergyKeys) {
     const reactions = allergies.filter((fact) => keyOf(fact) === key);
-    const drugs = medications.filter((fact) => keyOf(fact) === key && !['denied', 'not_given'].includes(fact.status.toLowerCase()));
+    const drugs = medications.filter((fact) => keyOf(fact) === key && (!fact.administration || fact.counts.given > 0) && !['denied', 'not_given'].includes(fact.status.toLowerCase()));
     if (!drugs.length) continue;
     const events = [...drugs, ...reactions].sort((a, b) =>
       (a.date || '9999').localeCompare(b.date || '9999')
       || (a.noteDateTime || a.date || '').localeCompare(b.noteDateTime || b.date || '')
       || (a.category === 'allergy') - (b.category === 'allergy') || a.id.localeCompare(b.id));
-    finding('allergy-medication-conflict', 'high', key, `${key}: medication and allergy both documented`,
-      events.map(eventText).join(' · '), events);
+    const unsignedOnly = drugs.every((fact) => !isNote(fact) && !fact.administration && /^(UNRELEASED|PENDING)$/i.test(fact.status));
+    const administered = drugs.some((fact) => fact.administration && fact.counts.given > 0);
+    finding(unsignedOnly ? 'allergy-unsigned-order' : 'allergy-medication-conflict', unsignedOnly ? 'medium' : 'high', key,
+      unsignedOnly ? `${key}: unsigned order matches recorded allergy — not released, not given`
+        : administered ? `${key}: administered despite a recorded allergy` : `${key}: medication and allergy both documented`,
+      `${unsignedOnly ? 'Not signed by a doctor and not given; the order may have been deliberately left unsigned because of the recorded allergy. ' : ''}${events.map(eventText).join(' · ')}`, events);
   }
+  // Non-BCMA records are emergency doses given before any order exists: one grouped card, not one per drug.
+  const withoutOrder = [];
   for (const fact of medications.filter(isNote)) {
     if (['given', 'prescribed', 'started', 'continued'].includes(fact.status)
       && !orders.some((order) => keyOf(fact) && keyOf(order) === keyOf(fact))) {
-      finding('medication-not-on-orders', 'medium', keyOf(fact), `${fact.name}: medication in note, absent from orders`, eventText(fact), [fact]);
+      if (fact.nonBcma) withoutOrder.push(fact);
+      else finding('medication-not-on-orders', 'medium', keyOf(fact), `${fact.name}: medication in note, absent from orders`, eventText(fact), [fact]);
     }
+  }
+  if (withoutOrder.length) {
+    const drugs = [...new Set(withoutOrder.map((fact) => fact.name))];
+    finding('given-without-order', 'medium', 'Given without an order',
+      `${drugs.length} ${drugs.length === 1 ? 'medicine' : 'medicines'} given without an order (Non-BCMA records)`,
+      'Emergency doses recorded in Non-BCMA notes with no matching medication order in the record. Check that an order was written afterwards.', withoutOrder);
   }
   for (const fact of medications.filter(isNote)) {
     if (!['held', 'stopped', 'not_given'].includes(fact.status)) continue;
@@ -185,14 +227,18 @@ export function reconcile(record, noteFacts = [], { ingredients = new Map() } = 
     if (active.length) finding('order-status-mismatch', 'high', keyOf(fact), `${fact.name}: order still active, note says ${fact.status.replace('_', ' ')}`,
       `${active.map(eventText).join(' · ')} · ${eventText(fact)}`, [...active, fact]);
   }
-  for (const fact of diagnoses.filter(isNote)) {
+  for (const fact of diagnoses.filter((item) => isNote(item) && !pastProblem(item))) {
     if (!codedDiagnoses.some((diagnosis) => diagnosisMatches(fact.name, diagnosis.name))) {
       finding('diagnosis-not-coded', 'medium', normalName(fact.name), `${fact.name}: diagnosis in note, absent from coded diagnoses`, fact.detail || fact.name, [fact]);
     }
   }
+  for (const fact of medications.filter((item) => item.administration)) {
+    if (fact.counts.refused >= 2 || fact.counts.held >= 2) finding('repeated-refusals-holds', 'medium', keyOf(fact),
+      `${fact.name}: repeated refusals or holds`, `${fact.counts.refused} refused · ${fact.counts.held} held; review the administration report.`, [fact]);
+  }
   const pending = facts.filter((fact) => !isNote(fact) && ['medication', 'lab_order', 'rad_order'].includes(fact.category)
     && ['UNRELEASED', 'PENDING'].includes(fact.status.toUpperCase()));
-  if (pending.length) finding('pending-orders', 'info', 'orders', 'Pending or unreleased orders',
-    pending.map((fact) => `${fact.name} (${fact.status})`).join(' · '), pending);
+  if (pending.length) finding('pending-orders', 'info', 'orders', 'Orders not signed by a doctor yet (not released)',
+    `${pending.length} orders not signed by a doctor yet (not released). ${pending.map((fact) => fact.name).join(' · ')}`, pending);
   return { facts, sections, findings: [...findingsById.values()] };
 }
